@@ -263,9 +263,21 @@ export function TicketModal({
                           )}
                         </div>
                       ) : ticket.isEligibleForCashBonus ? (
-                        <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
-                          Falta cargar los números del Bono Auto para poder jugarlo.
-                        </p>
+                        <>
+                          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
+                            Falta cargar los números del Bono Auto para poder jugarlo.
+                          </p>
+                          {!editingBonus && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              className="mt-2"
+                              onClick={() => setEditingBonus(true)}
+                            >
+                              Cargar números del Bono Auto
+                            </Button>
+                          )}
+                        </>
                       ) : (
                         <p className="mt-2 text-[11px] text-emerald-800/70">
                           {ticket.paymentPlan !== 'CASH'
