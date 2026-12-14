@@ -25,6 +25,7 @@ import { formatARS, formatNumber, formatPercent, fromDateInput, toDateInput } fr
 import { RAFFLE_STATUS_LABELS } from '../domain/labels'
 import { uid } from '../domain/ids'
 import { exportSnapshotFile, parseSnapshotFile } from '../services/backup'
+import { downloadFlyerBriefMarkdown, exportFlyerBriefPDF } from '../exporters/flyerBrief'
 import {
   Alert,
   Badge,
@@ -675,6 +676,32 @@ export function ConfigPage() {
                 className="hidden"
                 onChange={(event) => onImportFile(event.target.files?.[0])}
               />
+              <div className="my-2 h-px bg-slate-100" />
+              <p className="px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                Brief para folleto (IA)
+              </p>
+              <Button
+                variant="secondary"
+                className="w-full justify-start"
+                onClick={() => {
+                  downloadFlyerBriefMarkdown(draft)
+                  notify('Brief en Markdown descargado. Podés pegárselo a una IA para generar el folleto.', 'success')
+                }}
+              >
+                <Download className="h-4 w-4" />
+                Descargar brief (Markdown)
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full justify-start"
+                onClick={async () => {
+                  await exportFlyerBriefPDF(draft)
+                  notify('Brief en PDF descargado.', 'success')
+                }}
+              >
+                <Download className="h-4 w-4" />
+                Descargar brief (PDF)
+              </Button>
               <div className="my-2 h-px bg-slate-100" />
               <Button variant="amber" className="w-full justify-start" onClick={() => setConfirmDemo(true)}>
                 <Sparkles className="h-4 w-4" />
