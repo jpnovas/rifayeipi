@@ -1,0 +1,30 @@
+rules_version = '2';
+
+// ⚠️ ADVERTENCIA DE SEGURIDAD
+// Estas reglas dejan la base abierta porque la aplicación todavía no tiene
+// autenticación. Cualquier persona que conozca la configuración del proyecto
+// puede leer y escribir los datos.
+//
+// Antes de usar la app con datos reales en producción:
+//   1. Habilitá Firebase Authentication (por ejemplo, email/contraseña).
+//   2. Reemplazá `if true` por `if request.auth != null` (y, si querés,
+//      restringí por email/UID del club).
+//   3. Publicá las reglas con `firebase deploy --only firestore:rules`.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Documento único con configuración, vendedores y libro de caja.
+    match /config/{docId} {
+      allow read, write: if true;
+    }
+
+    // Un documento por boleto "tocado" (vendido, reservado, devuelto, etc.).
+    match /tickets/{ticketId} {
+      allow read, write: if true;
+    }
+
+    // Todo lo demás queda cerrado por defecto.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
