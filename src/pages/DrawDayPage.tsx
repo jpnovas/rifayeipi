@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  Clock,
   Copy,
   Dices,
   Download,
@@ -196,6 +197,31 @@ export function DrawDayPage() {
         <p className="text-[11px] text-slate-500">
           Sorteo: {formatDate(config.drawDate)} · Tope de banca {formatARS(config.maxBetPerNumberAlert)}
         </p>
+      </div>
+
+      <div className="mt-4">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+              <Clock className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-amber-900">
+                Recordatorio obligatorio (Quiniela Nacional)
+              </p>
+              <div className="mt-1 space-y-1 text-[12px] leading-relaxed text-amber-900/90">
+                <p>
+                  <strong>Vespertina (18:00, lunes a s?bados):</strong> jug? la cobertura base
+                  {bonus?.enabled ? ' y la Etapa 1 del Bono Contado' : ''} antes de las <strong>18:00</strong>.
+                </p>
+                <p>
+                  <strong>Nocturna (21:00, lunes a s?bados):</strong> si hubo aciertos en la Vespertina, jug? la
+                  reinversi?n (Etapa 2) antes de las <strong>21:00</strong>.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {overLimit.length > 0 && (
