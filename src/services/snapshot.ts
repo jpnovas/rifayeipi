@@ -1,7 +1,7 @@
 import type { RaffleConfig, RaffleSnapshot, Seller, Ticket } from '../domain/types'
 import { buildInventory, isTicketPersisted } from '../domain/inventory'
 import { prizeEconomics } from '../domain/coverageEngine'
-import { nowISO } from '../domain/ids'
+import { addDaysISO, nowISO } from '../domain/ids'
 
 /** Normaliza la configuración y recalcula todos los derivados comerciales. */
 export function normalizeConfig(input: RaffleConfig): RaffleConfig {
@@ -10,6 +10,54 @@ export function normalizeConfig(input: RaffleConfig): RaffleConfig {
   const totalTickets = Math.min(50_000, Math.max(1, Number(input.totalTickets) || 1))
   const ticketPrice = Math.max(0, Number(input.ticketPrice) || 0)
   const installmentsCount = Math.max(1, Number(input.installmentsCount) || 1)
+
+  // Defaults de sorteos mensuales si no existen (Fase A)
+  let monthlyDraws = input.monthlyDraws
+  if (!monthlyDraws || monthlyDraws.length === 0) {
+    const baseDate = input.cashPaymentDeadline || nowISO()
+    monthlyDraws = [
+      {
+        index: 1,
+        label: 'Sorteo Mensual 1',
+        drawDate: addDaysISO(30),
+        kind: 'MONTHLY',
+        prizeDescription: 'Premio mensual (cabeza)',
+        prizeValue: 350000,
+        betPerNumber: 100,
+        numbersCoveredPerTicket: 2,
+      },
+      {
+        index: 2,
+        label: 'Sorteo Mensual 2',
+        drawDate: addDaysISO(60),
+        kind: 'MONTHLY',
+        prizeDescription: 'Premio mensual (cabeza)',
+        prizeValue: 350000,
+        betPerNumber: 100,
+        numbersCoveredPerTicket: 2,
+      },
+      {
+        index: 3,
+        label: 'Sorteo Mensual 3',
+        drawDate: addDaysISO(90),
+        kind: 'MONTHLY',
+        prizeDescription: 'Premio mensual (cabeza)',
+        prizeValue: 350000,
+        betPerNumber: 100,
+        numbersCoveredPerTicket: 2,
+      },
+      {
+        index: 4,
+        label: 'Gran Final',
+        drawDate: input.drawDate || addDaysISO(120),
+        kind: 'FINAL',
+        prizeDescription: 'Gran Final',
+        prizeValue: 5250000,
+        betPerNumber: undefined,
+        numbersCoveredPerTicket: 2,
+      },
+    ] as any
+  }
 
   return {
     ...input,
@@ -37,6 +85,7 @@ export function normalizeConfig(input: RaffleConfig): RaffleConfig {
         baseMultiplier: Math.max(0, Number(prize.baseMultiplier) || 0),
       }),
     })),
+    monthlyDraws: monthlyDraws as any,
     createdAt: input.createdAt || nowISO(),
     updatedAt: nowISO(),
   }
