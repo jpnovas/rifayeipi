@@ -11,10 +11,9 @@ export function normalizeConfig(input: RaffleConfig): RaffleConfig {
   const ticketPrice = Math.max(0, Number(input.ticketPrice) || 0)
   const installmentsCount = Math.max(1, Number(input.installmentsCount) || 1)
 
-  // Defaults de sorteos mensuales si no existen (Fase A)
-  let monthlyDraws = input.monthlyDraws
+  // Defaults de sorteos mensuales si no existen (Fase A/B)
+  let monthlyDraws = input.monthlyDraws as any
   if (!monthlyDraws || monthlyDraws.length === 0) {
-    const baseDate = input.cashPaymentDeadline || nowISO()
     monthlyDraws = [
       {
         index: 1,
@@ -56,7 +55,22 @@ export function normalizeConfig(input: RaffleConfig): RaffleConfig {
         betPerNumber: undefined,
         numbersCoveredPerTicket: 2,
       },
-    ] as any
+    ]
+  } else {
+    monthlyDraws = monthlyDraws.map((d: any, i: number) => ({
+      index: Number(d.index) || i + 1,
+      label: d.label || `Sorteo ${i + 1}`,
+      kind: (d.kind === 'FINAL' ? 'FINAL' : 'MONTHLY'),
+      drawDate: d.drawDate,
+      prizeDescription: d.prizeDescription,
+      prizeValue: Number(d.prizeValue) || 0,
+      betPerNumber: d.betPerNumber != null ? Number(d.betPerNumber) : undefined,
+      numbersCoveredPerTicket: d.numbersCoveredPerTicket != null ? Number(d.numbersCoveredPerTicket) : undefined,
+    }))
+    // Si ninguno es FINAL, marcar el último como FINAL
+    if (!monthlyDraws.some((d: any) => d.kind === 'FINAL') && monthlyDraws.length > 0) {
+      monthlyDraws[monthlyDraws.length - 1].kind = 'FINAL'
+    }
   }
 
   return {

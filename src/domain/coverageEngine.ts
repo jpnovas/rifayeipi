@@ -39,7 +39,19 @@ const TICKET_STATUSES: TicketStatus[] = [
 ]
 
 export function isCoverageEligible(ticket: Ticket): boolean {
-  return ticket.status === 'PAID_FULL'
+  return ticket.status === 'PAID_FULL' || ticket.status === 'WINNER_EXEMPT'
+}
+
+/** Cantidad de pagos registrados (regla simple para periodos mensuales). */
+export function paidInstallmentsCount(ticket: Ticket): number {
+  return Array.isArray(ticket.payments) ? ticket.payments.length : 0
+}
+
+/** Elegible para periodo mensual k (1-based) por cantidad de pagos registrados. */
+export function isEligibleForMonthlyDraw(ticket: Ticket, monthlyIndex1Based: number): boolean {
+  if (ticket.status === 'CANCELLED' || ticket.status === 'DEFAULTED' || ticket.status === 'RETURNED') return false
+  if (ticket.status === 'AVAILABLE' || ticket.status === 'RESERVED') return false
+  return paidInstallmentsCount(ticket) >= monthlyIndex1Based
 }
 
 /**
@@ -406,4 +418,61 @@ export function pendingInstallmentsTotal(config: RaffleConfig, tickets: Ticket[]
   return tickets
     .filter((ticket) => ticket.status === 'IN_PROGRESS' || ticket.status === 'RESERVED')
     .reduce((sum, ticket) => sum + Math.max(0, config.ticketPrice - ticket.totalPaid), 0)
+}
+
+/** Cobertura para un periodo programado (monthlyDraw). */
+export function computeMonthlyPeriodCoverage(
+  config: RaffleConfig,
+  tickets: Ticket[],
+  period: NonNullable<RaffleConfig['monthlyDraws']>[number],
+): CoverageSummary {
+  const isFinal = period.kind === 'FINAL'
+  const eligible = tickets.filter((t) => {
+    if (t.status === 'CANCELLED' || t.status === 'DEFAULTED' || t.status === 'RETURNED') return false
+    if (t.status === 'AVAILABLE' || t.status === 'RESERVED') return false
+    if (isFinal) return t.status === 'PAID_FULL' || t.status === 'WINNER_EXEMPT' || t.status === 'IN_PROGRESS' ? paidInstallmentsCount(t) >= (config.installmentsCount || 1) : false
+    return paidInstallmentsCount(t) >= (period.index || 1)
+  })
+
+  if (isFinal && (period.betPerNumber == null || period.betPerNumber <= 0)) {
+    // Usar cobertura base por premios (comportamiento actual)
+    const covered = tickets.filter(isCoverageEligible)
+    let baseCost = 0
+    let cashBonusCost = 0
+    let totalNumbers = 0
+    for (const ticket of covered) {
+      const coverage = computeTicketCoverage(ticket, config)
+      baseCost += coverage.baseCost
+      cashBonusCost += coverage.cashBonusCost
+      totalNumbers += ticket.assignedNumbers.length
+    }
+    return {
+      coveredTickets: covered.length,
+      totalNumbers,
+      baseCost,
+      cashBonusCost,
+      totalCost: baseCost + cashBonusCost,
+      paidTicketsCount: covered.length,
+      averageCostPerTicket: covered.length > 0 ? round2((baseCost + cashBonusCost) / covered.length) : 0,
+    }
+  }
+
+  const betPerNumber = period.betPerNumber ?? 0
+  const numbersCovered = period.numbersCoveredPerTicket ?? config.numbersPerTicket ?? 1
+  let baseCost = 0
+  let totalNumbers = 0
+  for (const ticket of eligible) {
+    const cost = betPerNumber * numbersCovered
+    baseCost += cost
+    totalNumbers += numbersCovered
+  }
+  return {
+    coveredTickets: eligible.length,
+    totalNumbers,
+    baseCost,
+    cashBonusCost: 0,
+    totalCost: baseCost,
+    paidTicketsCount: eligible.length,
+    averageCostPerTicket: eligible.length > 0 ? round2(baseCost / eligible.length) : 0,
+  }
 }
