@@ -123,22 +123,29 @@ export function ConfigPage() {
 
   const updateBonus = (patch: Partial<CashBonusConfig>) => {
     setDirty(true)
-    setDraft((previous) => ({
-      ...previous,
-      cashBonusConfig: {
-        ...(previous.cashBonusConfig ?? {
-          enabled: false,
-          prizeDescription: '',
-          targetPrizeValue: 0,
-          stage1Digits: 2,
-          stage1BetPerTicket: 85,
-          stage1Multiplier: 70,
-          stage2Digits: 4,
-          stage2Multiplier: 3500,
-        }),
-        ...patch,
-      },
-    }))
+    setDraft((previous) => {
+      const prevBonus = previous.cashBonusConfig ?? {
+        enabled: false,
+        prizeDescription: '',
+        targetPrizeValue: 0,
+        stage1Digits: 2,
+        stage1BetPerTicket: 85,
+        stage1Multiplier: 70,
+        stage2Digits: 4,
+        stage2Multiplier: 3500,
+      }
+      const nextBonus = { ...prevBonus, ...patch }
+      // Si cambia el valor objetivo (o multiplicadores), recalcular apuesta por boleta etapa 1
+      if ('targetPrizeValue' in patch || 'stage1Multiplier' in patch || 'stage2Multiplier' in patch) {
+        const target = Number(nextBonus.targetPrizeValue) || 0
+        const m1 = Math.max(1, Number(nextBonus.stage1Multiplier) || 1)
+        const m2 = Math.max(1, Number(nextBonus.stage2Multiplier) || 1)
+        if (target > 0) {
+          nextBonus.stage1BetPerTicket = Math.round(target / m1 / m2)
+        }
+      }
+      return { ...previous, cashBonusConfig: nextBonus }
+    })
   }
 
   const issues = useMemo(() => validateConfig(draft), [draft])
@@ -537,12 +544,7 @@ export function ConfigPage() {
                     />
                   </Field>
                   <div className="sm:col-span-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500 ring-1 ring-inset ring-slate-100">
-                    Pago por acierto: {formatARS(draft.cashBonusConfig.stage1BetPerTicket)} ×{' '}
-                    {draft.cashBonusConfig.stage1Multiplier} ={' '}
-                    <strong className="text-slate-700">
-                      {formatARS(draft.cashBonusConfig.stage1BetPerTicket * draft.cashBonusConfig.stage1Multiplier)}
-                    </strong>
-                    . Ese importe se reinvierte a la cabeza en la Nocturna.
+                    Con valor objetivo {formatARS(draft.cashBonusConfig?.targetPrizeValue || 0)} y multiplicadores {draft.cashBonusConfig?.stage1Multiplier} ? {draft.cashBonusConfig?.stage2Multiplier}, la apuesta sugerida por boleta (etapa 1) se calcula como Valor objetivo ? (mult1 ? mult2): <strong className="text-slate-700">{formatARS(draft.cashBonusConfig?.stage1BetPerTicket || 0)}</strong>. Pago por acierto etapa 1: {formatARS(draft.cashBonusConfig?.stage1BetPerTicket || 0)} ? {draft.cashBonusConfig?.stage1Multiplier} = <strong className="text-slate-700">{formatARS((draft.cashBonusConfig?.stage1BetPerTicket || 0) * (draft.cashBonusConfig?.stage1Multiplier || 0))}</strong>, se reinvierte en la Nocturna a la cabeza. Estimado si se da la cadena: aprox. {formatARS((draft.cashBonusConfig?.stage1BetPerTicket || 0) * (draft.cashBonusConfig?.stage1Multiplier || 0) * (draft.cashBonusConfig?.stage2Multiplier || 0))}.
                   </div>
                 </div>
               )}
