@@ -11,6 +11,7 @@ export type TicketStatus =
   | 'RESERVED'
   | 'IN_PROGRESS'
   | 'PAID_FULL'
+  | 'WINNER_EXEMPT'
   | 'DEFAULTED'
   | 'RETURNED'
 
@@ -18,7 +19,7 @@ export type PaymentPlan = 'CASH' | 'INSTALLMENTS'
 
 export type PaymentMethod = 'CASH' | 'TRANSFER' | 'CARD' | 'MERCADO_PAGO' | 'OTHER'
 
-export type ExtraordinaryReason = 'DEFAULT' | 'RETURN' | 'ADJUSTMENT'
+export type ExtraordinaryReason = 'DEFAULT' | 'RETURN' | 'ADJUSTMENT' | 'FALLEN_TICKETS'
 
 export type HistoryEventType =
   | 'CREATED'
@@ -94,8 +95,19 @@ export interface RaffleConfig {
 export interface Buyer {
   fullName: string
   phone: string
+  /** WhatsApp/teléfono principal (mismo que phone, se mantiene para compatibilidad) */
   dni?: string
   address?: string
+  /** Email del titular (recomendado para envío de cartón digital) */
+  email?: string
+}
+
+/** Titular secundario para compra compartida (opcional) */
+export interface SharedBuyer {
+  fullName: string
+  dni?: string
+  phone?: string
+  email?: string
 }
 
 export interface Payment {
@@ -125,6 +137,8 @@ export interface Ticket {
   status: TicketStatus
   sellerId: string | null
   buyer: Buyer | null
+  /** Titular secundario (compra compartida). Opcional. */
+  sharedBuyer?: SharedBuyer | null
   paymentPlan: PaymentPlan | null
   isEligibleForCashBonus: boolean
   cashBonusSelection: CashBonusSelection | null
@@ -133,6 +147,8 @@ export interface Ticket {
   historyLog: HistoryEvent[]
   /** Fecha de venta/reserva (ISO). Necesaria para calcular cuotas vencidas. */
   soldAt?: string
+  /** Marcada como ganadora de sorteo mensual: bonificada, sigue participando gratis. */
+  winnerMonthlyExempt?: boolean
 }
 
 export interface Seller {

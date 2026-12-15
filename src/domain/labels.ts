@@ -5,15 +5,17 @@ export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
   RESERVED: 'Reservada',
   IN_PROGRESS: 'En cuotas',
   PAID_FULL: 'Paga total',
-  DEFAULTED: 'Caída',
+  WINNER_EXEMPT: 'Ganadora bonificada',
+  DEFAULTED: 'Ca?da',
   RETURNED: 'Devuelta',
 }
 
 export const TICKET_STATUS_DESCRIPTIONS: Record<TicketStatus, string> = {
   AVAILABLE: 'Sin vender o liberada para reventa.',
-  RESERVED: 'Apartada con seña o reserva verbal.',
+  RESERVED: 'Apartada con se?a o reserva verbal.',
   IN_PROGRESS: 'Vendida con plan de cuotas en curso.',
   PAID_FULL: 'Cobrada al 100%: entra en la cobertura.',
+  WINNER_EXEMPT: 'Gan? sorteo mensual: cuotas restantes bonificadas, sigue participando.',
   DEFAULTED: 'Con cuotas vencidas: no se juega hasta liberar.',
   RETURNED: 'Devuelta por el vendedor: pendiente de liberar.',
 }
@@ -23,6 +25,7 @@ export const TICKET_STATUS_STYLES: Record<TicketStatus, string> = {
   RESERVED: 'bg-violet-50 text-violet-700 ring-violet-200',
   IN_PROGRESS: 'bg-amber-50 text-amber-800 ring-amber-200',
   PAID_FULL: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
+  WINNER_EXEMPT: 'bg-teal-50 text-teal-700 ring-teal-200',
   DEFAULTED: 'bg-rose-50 text-rose-700 ring-rose-200',
   RETURNED: 'bg-orange-50 text-orange-700 ring-orange-200',
 }
@@ -32,6 +35,7 @@ export const TICKET_STATUS_DOTS: Record<TicketStatus, string> = {
   RESERVED: 'bg-violet-500',
   IN_PROGRESS: 'bg-amber-500',
   PAID_FULL: 'bg-emerald-500',
+  WINNER_EXEMPT: 'bg-teal-500',
   DEFAULTED: 'bg-rose-500',
   RETURNED: 'bg-orange-500',
 }
@@ -64,14 +68,14 @@ export const RAFFLE_STATUS_STYLES: Record<RaffleStatus, string> = {
 }
 
 export const HISTORY_TYPE_LABELS: Record<string, string> = {
-  CREATED: 'Creación',
-  ASSIGNED: 'Asignación',
+  CREATED: 'Creaci?n',
+  ASSIGNED: 'Asignaci?n',
   SOLD: 'Venta',
   PAYMENT: 'Cobro',
   PAID_FULL: 'Pago total',
   CASH_BONUS: 'Bono Contado',
-  RETURNED: 'Devolución',
+  RETURNED: 'Devoluci?n',
   DEFAULTED: 'Mora',
-  RELEASED: 'Liberación',
+  RELEASED: 'Liberaci?n',
   NOTE: 'Nota',
 }
