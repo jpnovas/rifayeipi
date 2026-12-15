@@ -88,6 +88,23 @@ export interface RaffleConfig {
   installmentIntervalDays: number
   /** Semilla para generar el inventario de números de forma determinística. */
   numberSeed: number
+  /** Esquema mensual opcional (Mes 1-3). Si existe, la cobertura se calcula por periodo. */
+  monthlyDraws?: Array<{
+    index: number
+    label: string
+    drawDate?: string
+    prizeDescription: string
+    prizeValue: number
+    betPerNumber: number
+    /** Cantidad de números/boleta que cubren este sorteo mensual (ej. 1). */
+    numbersCovered?: number
+  }>
+  /** Premio cumplidor puntual (opcional) */
+  punctualPrizeConfig?: {
+    enabled: boolean
+    description: string
+    betPerTicket: number
+  }
   createdAt: string
   updatedAt: string
 }
