@@ -62,6 +62,8 @@ export function hydrateSnapshot(raw: {
     })),
     totalPaid: Number(ticket.totalPaid) || 0,
     historyLog: ticket.historyLog ?? [],
+    sharedBuyer: (ticket as any).sharedBuyer ?? null,
+    winnerMonthlyExempt: Boolean((ticket as any).winnerMonthlyExempt),
   }))
   const tickets = buildInventory(config, persisted)
   return {
