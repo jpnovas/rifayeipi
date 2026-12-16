@@ -49,7 +49,7 @@ export function paidInstallmentsCount(ticket: Ticket): number {
 
 /** Elegible para periodo mensual k (1-based) por cantidad de pagos registrados. */
 export function isEligibleForMonthlyDraw(ticket: Ticket, monthlyIndex1Based: number): boolean {
-  if (ticket.status === 'CANCELLED' || ticket.status === 'DEFAULTED' || ticket.status === 'RETURNED') return false
+  if (ticket.status === 'DEFAULTED' || ticket.status === 'RETURNED') return false
   if (ticket.status === 'AVAILABLE' || ticket.status === 'RESERVED') return false
   return paidInstallmentsCount(ticket) >= monthlyIndex1Based
 }
@@ -428,9 +428,9 @@ export function computeMonthlyPeriodCoverage(
 ): CoverageSummary {
   const isFinal = period.kind === 'FINAL'
   const eligible = tickets.filter((t) => {
-    if (t.status === 'CANCELLED' || t.status === 'DEFAULTED' || t.status === 'RETURNED') return false
+    if (t.status === 'DEFAULTED' || t.status === 'RETURNED') return false
     if (t.status === 'AVAILABLE' || t.status === 'RESERVED') return false
-    if (isFinal) return t.status === 'PAID_FULL' || t.status === 'WINNER_EXEMPT' || t.status === 'IN_PROGRESS' ? paidInstallmentsCount(t) >= (config.installmentsCount || 1) : false
+    if (isFinal) return t.status === 'PAID_FULL' || t.status === 'WINNER_EXEMPT' || (t.status === 'IN_PROGRESS' ? paidInstallmentsCount(t) >= (config.installmentsCount || 1) : false)
     return paidInstallmentsCount(t) >= (period.index || 1)
   })
 
@@ -459,13 +459,8 @@ export function computeMonthlyPeriodCoverage(
 
   const betPerNumber = period.betPerNumber ?? 0
   const numbersCovered = period.numbersCoveredPerTicket ?? config.numbersPerTicket ?? 1
-  let baseCost = 0
-  let totalNumbers = 0
-  for (const ticket of eligible) {
-    const cost = betPerNumber * numbersCovered
-    baseCost += cost
-    totalNumbers += numbersCovered
-  }
+  const baseCost = eligible.length * betPerNumber * numbersCovered
+  const totalNumbers = eligible.length * numbersCovered
   return {
     coveredTickets: eligible.length,
     totalNumbers,
