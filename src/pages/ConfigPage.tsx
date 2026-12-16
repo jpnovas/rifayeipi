@@ -148,6 +148,46 @@ export function ConfigPage() {
     })
   }
 
+  const updateMonthlyDraw = (index: number, patch: Partial<NonNullable<RaffleConfig['monthlyDraws']>[number]>) => {
+    setDirty(true)
+    setDraft((previous) => ({
+      ...previous,
+      monthlyDraws: (previous.monthlyDraws ?? []).map((d, i) => (i === index ? { ...d, ...patch } : d)),
+    }))
+  }
+
+  const addMonthlyDraw = () => {
+    setDirty(true)
+    setDraft((previous) => {
+      const list = previous.monthlyDraws ?? []
+      const nextIndex = list.length + 1
+      return {
+        ...previous,
+        monthlyDraws: [
+          ...list,
+          {
+            index: nextIndex,
+            label: nextIndex >= (previous.installmentsCount || 4) ? 'Gran Final' : `Sorteo Mensual ${nextIndex}`,
+            kind: nextIndex >= (previous.installmentsCount || 4) ? 'FINAL' : 'MONTHLY',
+            drawDate: '',
+            prizeDescription: '',
+            prizeValue: 0,
+            betPerNumber: 0,
+            numbersCoveredPerTicket: previous.numbersPerTicket || 2,
+          },
+        ],
+      }
+    })
+  }
+
+  const removeMonthlyDraw = (index: number) => {
+    setDirty(true)
+    setDraft((previous) => ({
+      ...previous,
+      monthlyDraws: (previous.monthlyDraws ?? []).filter((_, i) => i !== index).map((d, i) => ({ ...d, index: i + 1 })),
+    }))
+  }
+
   const issues = useMemo(() => validateConfig(draft), [draft])
   const errors = issues.filter((issue) => issue.severity === 'error')
   const warnings = issues.filter((issue) => issue.severity === 'warning')
@@ -381,6 +421,60 @@ export function ConfigPage() {
                   onChange={(event) => update({ maxBetPerNumberAlert: Math.max(0, Number(event.target.value) || 0) })}
                 />
               </Field>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Sorteos programados (mensuales y final)"
+              subtitle="Definí fecha, premio y cobertura por boleta de cada sorteo. La elegibilidad mensual usa pagos registrados (cuota 1 → Mes 1, etc.)."
+              icon={CalendarClock}
+              actions={
+                <Button variant="secondary" size="sm" onClick={addMonthlyDraw}>
+                  <Plus className="h-3.5 w-3.5" />
+                  Agregar sorteo
+                </Button>
+              }
+            />
+            <div className="space-y-3 p-4">
+              {(draft.monthlyDraws ?? []).length === 0 && (
+                <p className="text-xs text-slate-500">No hay sorteos programados. Agregá al menos uno (el último se tratará como Final).</p>
+              )}
+              {(draft.monthlyDraws ?? []).map((draw, idx) => (
+                <div key={idx} className="rounded-2xl bg-slate-50 p-3.5 ring-1 ring-inset ring-slate-200">
+                  <div className="grid gap-2.5 sm:grid-cols-12">
+                    <Field label="Etiqueta" className="sm:col-span-3">
+                      <Input value={draw.label} onChange={(e) => updateMonthlyDraw(idx, { label: e.target.value })} />
+                    </Field>
+                    <Field label="Tipo" className="sm:col-span-2">
+                      <Select value={draw.kind} onChange={(e) => updateMonthlyDraw(idx, { kind: e.target.value as 'MONTHLY' | 'FINAL' })}>
+                        <option value="MONTHLY">Mensual</option>
+                        <option value="FINAL">Final</option>
+                      </Select>
+                    </Field>
+                    <Field label="Fecha" className="sm:col-span-3">
+                      <Input type="date" value={toDateInput(draw.drawDate || '')} onChange={(e) => updateMonthlyDraw(idx, { drawDate: fromDateInput(e.target.value) })} />
+                    </Field>
+                    <Field label="Premio (ARS)" className="sm:col-span-2">
+                      <Input type="number" min={0} value={draw.prizeValue ?? 0} onChange={(e) => updateMonthlyDraw(idx, { prizeValue: Math.max(0, Number(e.target.value) || 0) })} />
+                    </Field>
+                    <div className="flex items-end sm:col-span-2">
+                      <Button variant="ghost" size="icon-sm" className="text-rose-500 hover:bg-rose-50" onClick={() => removeMonthlyDraw(idx)} aria-label="Eliminar sorteo">
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <Field label="Descripción premio" className="sm:col-span-6">
+                      <Input value={draw.prizeDescription ?? ''} onChange={(e) => updateMonthlyDraw(idx, { prizeDescription: e.target.value })} placeholder="Ej. $350.000 cabeza" />
+                    </Field>
+                    <Field label="Apuesta por número (ARS)" className="sm:col-span-3" hint="Costo de cobertura por número en este sorteo">
+                      <Input type="number" min={0} value={draw.betPerNumber ?? 0} onChange={(e) => updateMonthlyDraw(idx, { betPerNumber: Math.max(0, Number(e.target.value) || 0) })} />
+                    </Field>
+                    <Field label="Números cubiertos/boleta" className="sm:col-span-3" hint="Por defecto: números por boleta">
+                      <Input type="number" min={1} value={draw.numbersCoveredPerTicket ?? draft.numbersPerTicket ?? 1} onChange={(e) => updateMonthlyDraw(idx, { numbersCoveredPerTicket: Math.max(1, Number(e.target.value) || 1) })} />
+                    </Field>
+                  </div>
+                </div>
+              ))}
             </div>
           </Card>
 

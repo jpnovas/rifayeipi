@@ -20,6 +20,7 @@ import {
   buildCoverageLines,
   buildNumberExposures,
   computeCoverageSummary,
+  computeMonthlyPeriodCoverage,
   computeTicketCoverage,
   resolveCashBonusStage1,
   summarizeFinancials,
@@ -54,8 +55,19 @@ export function DrawDayPage() {
   const [cleanView, setCleanView] = useState(false)
   const [copied, setCopied] = useState(false)
   const [winning, setWinning] = useLocalState<string>(`winning-${config.id}`, '')
+  const monthlyDraws = config.monthlyDraws ?? []
+  const [selectedPeriodIdx, setSelectedPeriodIdx] = useState(0)
 
-  const summary = useMemo(() => computeCoverageSummary(config, tickets), [config, tickets])
+  const selectedPeriod = monthlyDraws[selectedPeriodIdx] ?? null
+  const periodSummary = useMemo(() => {
+    if (!selectedPeriod) return null
+    return computeMonthlyPeriodCoverage(config, tickets, selectedPeriod)
+  }, [config, tickets, selectedPeriod])
+
+  const summary = useMemo(() => {
+    if (periodSummary) return periodSummary
+    return computeCoverageSummary(config, tickets)
+  }, [periodSummary, config, tickets])
   const financial = useMemo(
     () => summarizeFinancials(config, tickets, ledger),
     [config, tickets, ledger],
@@ -130,10 +142,27 @@ export function DrawDayPage() {
     <div>
       <PageHeader
         eyebrow="Central de cobertura"
-        title="Día del sorteo"
-        description={`${config.title} · Sorteo ${formatDateLong(config.drawDate)} · ${summary.coveredTickets} boletas pagas`}
+        title={selectedPeriod ? selectedPeriod.label : 'Día del sorteo'}
+        description={
+          selectedPeriod
+            ? `${config.title} · ${selectedPeriod.kind === 'FINAL' ? 'Sorteo final' : 'Sorteo mensual'} ${selectedPeriod.drawDate ? formatDateLong(selectedPeriod.drawDate) : '(sin fecha)'} · ${summary.coveredTickets} boletas elegibles`
+            : `${config.title} · Sorteo ${formatDateLong(config.drawDate)} · ${summary.coveredTickets} boletas pagas`
+        }
         actions={
           <>
+            {monthlyDraws.length > 0 && (
+              <select
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                value={selectedPeriodIdx}
+                onChange={(e) => setSelectedPeriodIdx(Number(e.target.value))}
+              >
+                {monthlyDraws.map((d, i) => (
+                  <option key={i} value={i}>
+                    {d.label}{d.drawDate ? ` (${formatDate(d.drawDate)})` : ''}
+                  </option>
+                ))}
+              </select>
+            )}
             <Button variant="secondary" onClick={copyPlan} disabled={lines.length === 0}>
               {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
               {copied ? 'Copiado' : 'Copiar planilla'}
@@ -195,7 +224,7 @@ export function DrawDayPage() {
           ]}
         />
         <p className="text-[11px] text-slate-500">
-          Sorteo: {formatDate(config.drawDate)} · Tope de banca {formatARS(config.maxBetPerNumberAlert)}
+          Sorteo: {formatDate(selectedPeriod?.drawDate ?? config.drawDate)} · Tope de banca {formatARS(config.maxBetPerNumberAlert)}
         </p>
       </div>
 
