@@ -21,6 +21,7 @@ import {
   buildCoverageLines,
   buildNumberExposures,
   computeCoverageSummary,
+  computeMonthlyPeriodCoverage,
   normalizePrizes,
   pendingInstallmentsTotal,
   summarizeFinancials,
@@ -106,6 +107,26 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: Page) => void
       : 0
   const cashDays = daysUntil(config.cashPaymentDeadline)
   const drawDays = daysUntil(config.drawDate)
+  const monthlyDraws = config.monthlyDraws ?? []
+  const nextDraw = useMemo(() => {
+    const withDates = monthlyDraws.filter((d) => d.drawDate)
+    const upcoming = withDates
+      .map((d) => ({ d, days: daysUntil(d.drawDate!) }))
+      .filter((x) => x.days >= 0)
+      .sort((a, b) => a.days - b.days)[0]
+    if (upcoming) return upcoming
+    // si no hay futuros, tomar el último
+    const last = withDates[withDates.length - 1]
+    return last ? { d: last, days: daysUntil(last.drawDate!) } : null
+  }, [monthlyDraws])
+  const nextDrawCoverage = useMemo(() => {
+    if (!nextDraw) return null
+    try {
+      return computeMonthlyPeriodCoverage(config, tickets, nextDraw.d)
+    } catch {
+      return null
+    }
+  }, [config, tickets, nextDraw])
   const alerts =
     (overdueCount > 0 ? 1 : 0) +
     (financial.missingBonusSelectionCount > 0 ? 1 : 0) +
@@ -157,6 +178,36 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: Page) => void
           </div>
         </div>
       </div>
+
+      {nextDraw && (
+        <div className="mb-4 rounded-2xl border border-pitch-200 bg-pitch-50 px-4 py-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-pitch-100 text-pitch-700">
+                <CalendarClock className="h-4 w-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-pitch-900">Próximo sorteo</p>
+                <p className="mt-1 text-[12px] leading-relaxed text-pitch-900/90">
+                  <strong>{nextDraw.d.label}</strong>
+                  {nextDraw.d.drawDate ? ` · ${formatDateLong(nextDraw.d.drawDate)}` : ''}
+                  {nextDraw.days >= 0 ? ` · en ${nextDraw.days} día(s)` : ' · fecha pasada'}
+                </p>
+                {nextDraw.d.prizeDescription && (
+                  <p className="mt-0.5 text-[11px] text-pitch-800/80">{nextDraw.d.prizeDescription}{nextDraw.d.prizeValue ? ` · ${formatARS(nextDraw.d.prizeValue)}` : ''}</p>
+                )}
+              </div>
+            </div>
+            {nextDrawCoverage && (
+              <div className="text-right">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-pitch-700/80">Costo estimado (periodo)</p>
+                <p className="font-display text-lg font-bold text-pitch-900">{formatARS(nextDrawCoverage.totalCost)}</p>
+                <p className="text-[11px] text-pitch-800/80">{nextDrawCoverage.coveredTickets} elegibles</p>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="relative overflow-hidden lg:col-span-2">
