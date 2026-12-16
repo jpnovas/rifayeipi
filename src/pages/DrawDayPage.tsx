@@ -253,6 +253,14 @@ export function DrawDayPage() {
         </div>
       </div>
 
+      {selectedPeriod?.kind === 'MONTHLY' && (
+        <div className="mt-4">
+          <Alert tone="warning" title="Sorteo mensual (vista simplificada)">
+            La cobertura de este periodo usa el costo configurado en “Sorteos programados” (apuesta por número/boleta). La planilla detallada por premios de abajo corresponde principalmente al esquema del sorteo final.
+          </Alert>
+        </div>
+      )}
+
       {overLimit.length > 0 && (
         <div className="mt-4">
           <Alert tone="warning" title={`${overLimit.length} número(s) superan el tope de banca`}>

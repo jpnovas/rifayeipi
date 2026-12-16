@@ -135,7 +135,6 @@ export function ConfigPage() {
         stage2Multiplier: 3500,
       }
       const nextBonus = { ...prevBonus, ...patch }
-      // Si cambia el valor objetivo (o multiplicadores), recalcular apuesta por boleta etapa 1
       if ('targetPrizeValue' in patch || 'stage1Multiplier' in patch || 'stage2Multiplier' in patch) {
         const target = Number(nextBonus.targetPrizeValue) || 0
         const m1 = Math.max(1, Number(nextBonus.stage1Multiplier) || 1)
@@ -146,6 +145,19 @@ export function ConfigPage() {
       }
       return { ...previous, cashBonusConfig: nextBonus }
     })
+  }
+
+  const updatePunctual = (patch: Partial<NonNullable<RaffleConfig['punctualPrizeConfig']>>) => {
+    setDirty(true)
+    setDraft((previous) => ({
+      ...previous,
+      punctualPrizeConfig: {
+        enabled: previous.punctualPrizeConfig?.enabled ?? false,
+        description: previous.punctualPrizeConfig?.description ?? '',
+        betPerTicket: previous.punctualPrizeConfig?.betPerTicket ?? 0,
+        ...patch,
+      },
+    }))
   }
 
   const updateMonthlyDraw = (index: number, patch: Partial<NonNullable<RaffleConfig['monthlyDraws']>[number]>) => {
@@ -637,9 +649,37 @@ export function ConfigPage() {
                       onChange={(event) => updateBonus({ stage2Multiplier: Math.max(1, Number(event.target.value) || 1) })}
                     />
                   </Field>
-                  <div className="sm:col-span-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500 ring-1 ring-inset ring-slate-100">
-                    Con valor objetivo {formatARS(draft.cashBonusConfig?.targetPrizeValue || 0)} y multiplicadores {draft.cashBonusConfig?.stage1Multiplier} ? {draft.cashBonusConfig?.stage2Multiplier}, la apuesta sugerida por boleta (etapa 1) se calcula como Valor objetivo ? (mult1 ? mult2): <strong className="text-slate-700">{formatARS(draft.cashBonusConfig?.stage1BetPerTicket || 0)}</strong>. Pago por acierto etapa 1: {formatARS(draft.cashBonusConfig?.stage1BetPerTicket || 0)} ? {draft.cashBonusConfig?.stage1Multiplier} = <strong className="text-slate-700">{formatARS((draft.cashBonusConfig?.stage1BetPerTicket || 0) * (draft.cashBonusConfig?.stage1Multiplier || 0))}</strong>, se reinvierte en la Nocturna a la cabeza. Estimado si se da la cadena: aprox. {formatARS((draft.cashBonusConfig?.stage1BetPerTicket || 0) * (draft.cashBonusConfig?.stage1Multiplier || 0) * (draft.cashBonusConfig?.stage2Multiplier || 0))}.
-                  </div>
+                </div>
+              )}
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader title="Premio cumplidor puntual (opcional)" subtitle="Extra para quienes pagan todas las cuotas en fecha (según tu regla)." icon={Sparkles} />
+            <div className="p-4">
+              <Toggle
+                checked={Boolean(draft.punctualPrizeConfig?.enabled)}
+                onChange={(value) => updatePunctual({ enabled: value })}
+                label="Habilitar premio cumplidor"
+                description="Cobertura adicional configurada por ti (informativo en esta versión)."
+              />
+              {draft.punctualPrizeConfig?.enabled && (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                  <Field label="Descripción" className="sm:col-span-2">
+                    <Input
+                      value={draft.punctualPrizeConfig?.description ?? ''}
+                      onChange={(event) => updatePunctual({ description: event.target.value })}
+                      placeholder="Ej. 3er número para el pozo final"
+                    />
+                  </Field>
+                  <Field label="Aporte/cobertura por boleta (ARS)">
+                    <Input
+                      type="number"
+                      min={0}
+                      value={draft.punctualPrizeConfig?.betPerTicket ?? 0}
+                      onChange={(event) => updatePunctual({ betPerTicket: Math.max(0, Number(event.target.value) || 0) })}
+                    />
+                  </Field>
                 </div>
               )}
             </div>
