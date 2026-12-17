@@ -1,4 +1,5 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app'
+import { getAuth, type Auth } from 'firebase/auth'
 import {
   getFirestore,
   initializeFirestore,
@@ -22,22 +23,48 @@ export const isFirebaseConfigured = Boolean(firebaseConfig.apiKey && firebaseCon
 
 let app: FirebaseApp | null = null
 let db: Firestore | null = null
+let auth: Auth | null = null
+
+export function getFirebaseApp(): FirebaseApp | null {
+  if (!isFirebaseConfigured) return null
+  if (app) return app
+  try {
+    app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig as Record<string, string>)
+    return app
+  } catch (error) {
+    console.error('No se pudo inicializar Firebase', error)
+    return null
+  }
+}
+
+export function getFirebaseAuth(): Auth | null {
+  const a = getFirebaseApp()
+  if (!a) return null
+  if (auth) return auth
+  try {
+    auth = getAuth(a)
+    return auth
+  } catch (error) {
+    console.error('No se pudo inicializar Firebase Auth', error)
+    return null
+  }
+}
 
 /**
  * Inicializa Firebase con caché local persistente: la app sigue operando sin
  * conexión (cancha, sede, celular) y sincroniza cuando vuelve la red.
  */
 export function getFirebaseDb(): Firestore | null {
-  if (!isFirebaseConfigured) return null
+  const a = getFirebaseApp()
+  if (!a) return null
   if (db) return db
   try {
-    app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig as Record<string, string>)
     try {
-      db = initializeFirestore(app, {
+      db = initializeFirestore(a, {
         localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
       })
     } catch {
-      db = getFirestore(app)
+      db = getFirestore(a)
     }
     return db
   } catch (error) {
