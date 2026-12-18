@@ -26,6 +26,20 @@ const META_DOC = 'config/main'
 const TICKETS_COLLECTION = 'tickets'
 const CHUNK = 400
 
+/** Firestore no acepta `undefined`; elimina esas claves recursivamente. */
+function stripUndefined<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((v) => stripUndefined(v)) as T
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v === undefined) continue
+      out[k] = stripUndefined(v)
+    }
+    return out as T
+  }
+  return value
+}
+
 function chunks<T>(items: T[], size = CHUNK): T[][] {
   const result: T[][] = []
   for (let i = 0; i < items.length; i += size) result.push(items.slice(i, i + size))
@@ -61,13 +75,16 @@ class FirestorePort implements DataPort {
   async saveMeta(
     snapshot: Pick<RaffleSnapshot, 'config' | 'sellers' | 'ledger'>,
   ): Promise<void> {
-    await setDoc(doc(this.db, META_DOC), {
-      version: 1,
-      config: snapshot.config,
-      sellers: snapshot.sellers,
-      ledger: snapshot.ledger,
-      updatedAt: new Date().toISOString(),
-    })
+    await setDoc(
+      doc(this.db, META_DOC),
+      stripUndefined({
+        version: 1,
+        config: snapshot.config,
+        sellers: snapshot.sellers,
+        ledger: snapshot.ledger,
+        updatedAt: new Date().toISOString(),
+      }),
+    )
   }
 
   async saveTickets(changed: Ticket[], removedTicketNumbers: number[] = []): Promise<void> {
@@ -80,7 +97,10 @@ class FirestorePort implements DataPort {
     for (const group of chunks(toWrite)) {
       const batch = writeBatch(this.db)
       group.forEach((ticket) => {
-        batch.set(doc(this.db, TICKETS_COLLECTION, ticketId(ticket.ticketNumber)), ticket)
+        batch.set(
+          doc(this.db, TICKETS_COLLECTION, ticketId(ticket.ticketNumber)),
+          stripUndefined(ticket),
+        )
       })
       await batch.commit()
     }
@@ -106,7 +126,10 @@ class FirestorePort implements DataPort {
     for (const group of chunks(persisted)) {
       const batch = writeBatch(this.db)
       group.forEach((ticket) => {
-        batch.set(doc(this.db, TICKETS_COLLECTION, ticketId(ticket.ticketNumber)), ticket)
+        batch.set(
+          doc(this.db, TICKETS_COLLECTION, ticketId(ticket.ticketNumber)),
+          stripUndefined(ticket),
+        )
       })
       await batch.commit()
     }
