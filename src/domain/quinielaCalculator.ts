@@ -20,7 +20,7 @@ export const QUINIELA_MULTIPLIERS: Record<PrizeDigits, number> = {
   4: 3500,
 }
 
-/** Apuesta mínima por número/terminación en agencia (ARS). */
+/** Apuesta mínima total por jugada en agencia (ARS). */
 export const APUESTA_MINIMA_AGENCIA = 100
 
 export const PRIZE_DIGITS_OPTIONS: PrizeDigits[] = [1, 2, 3, 4]
@@ -128,23 +128,29 @@ export function validatePrizeAmount(
       true,
     )}. Cubre el premio completo con apuesta mínima ${formatARS(minima)}.`
   } else if (sugerenciaDigitos !== null && sugerenciaApuesta !== null) {
-    mensaje = `La apuesta ideal es ${formatARS(apuestaIdeal, true)}, pero el mínimo en agencia es ${formatARS(
+    mensaje = `La apuesta ideal es ${formatARS(
+      apuestaIdeal,
+      true,
+    )} por terminación y queda por debajo del mínimo total de agencia (${formatARS(
       minima,
-    )}. Con ${formatARS(minima)} a ${normalizedDigits} cifra${
-      normalizedDigits === 1 ? '' : 's'
-    } cubrís un premio mínimo de ${formatARS(premioMinimoQueCubre)}.`
-    detalle = `Sugerencia: bajar a ${sugerenciaDigitos} cifra${
+    )}). Se puede jugar igual: si la suma de las terminaciones no alcanza el mínimo, se completa a ${formatARS(
+      minima,
+    )}.`
+    detalle = `Sugerencia opcional: bajar a ${sugerenciaDigitos} cifra${
       sugerenciaDigitos === 1 ? '' : 's'
     } (apuesta ideal ${formatARS(sugerenciaApuesta, true)} por ${
       sugerenciaDigitos === 1 ? 'número' : 'terminación'
     }).`
   } else {
-    mensaje = `La apuesta ideal es ${formatARS(apuestaIdeal, true)}, pero el mínimo en agencia es ${formatARS(
+    mensaje = `La apuesta ideal es ${formatARS(
+      apuestaIdeal,
+      true,
+    )} por terminación y queda por debajo del mínimo total de agencia (${formatARS(
       minima,
-    )} y este monto no alcanza ni con 1 cifra.`
-    detalle = `Con 1 cifra (×7) el premio mínimo cubrible es ${formatARS(
-      minima * QUINIELA_MULTIPLIERS[1],
-    )}.`
+    )}). Se puede jugar igual: la jugada se completa automáticamente al mínimo.`
+    detalle = `Con 1 cifra (×7) y una apuesta de ${formatARS(
+      minima,
+    )} el premio cubierto es ${formatARS(minima * QUINIELA_MULTIPLIERS[1])}.`
   }
 
   return {

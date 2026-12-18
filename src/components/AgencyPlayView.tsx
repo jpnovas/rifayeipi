@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  AlertTriangle,
   CalendarDays,
   Check,
   Copy,
   Download,
   FileSpreadsheet,
   FileText,
+  Info,
   Ticket,
   Trophy,
 } from 'lucide-react'
@@ -20,7 +20,6 @@ import {
   REGLA_GANADORES_LABELS,
   TURNO_LABELS,
   todayDateOnly,
-  validatePrizeAmount,
 } from '../domain/quinielaCalculator'
 import { formatARS, formatDate, formatNumber } from '../domain/format'
 import { exportAgencyDayExcel } from '../exporters/excel'
@@ -52,13 +51,27 @@ export function buildCopyableAgencyPlan(
       }) · ${CONDICION_PARTICIPACION_SHORT[prizePlan.prize.condicionParticipacion]}`,
     )
     lines.push(
-      `Apuesta unitaria: ${formatARS(prizePlan.apuestaUnitaria, true)} · Costo: ${formatARS(
+      `Apuesta ideal: ${formatARS(prizePlan.apuestaUnitariaIdeal, true)} · Costo: ${formatARS(
         prizePlan.costoTotal,
         true,
       )}`,
     )
-    if (!prizePlan.valido) {
-      lines.push('ATENCIÓN: la apuesta ideal no alcanza la apuesta mínima de agencia.')
+    if (prizePlan.minimoAplicado) {
+      lines.push(
+        `Mínimo de agencia aplicado: total ideal ${formatARS(
+          prizePlan.costoIdeal,
+          true,
+        )} → total ${formatARS(prizePlan.costoTotal, true)} (mínimo ${formatARS(
+          config.apuestaMinimaAgencia,
+        )}).`,
+      )
+    } else if (!prizePlan.valido && prizePlan.lineas.length > 0) {
+      lines.push(
+        `La apuesta ideal es menor que el mínimo, pero el total de ${prizePlan.lineas.length} terminación(es) suma ${formatARS(
+          prizePlan.costoTotal,
+          true,
+        )} y alcanza el mínimo de agencia.`,
+      )
     }
     if (prizePlan.lineas.length === 0) {
       lines.push('Sin boletas elegibles.')
@@ -137,8 +150,7 @@ export function AgencyPlayView({
     }
   }
 
-  const validPrizes = plan.planes.filter((item) => item.valido).length
-  const invalidPrizes = plan.planes.length - validPrizes
+  const adjustedPrizes = plan.planes.filter((item) => item.minimoAplicado).length
 
   return (
     <div className="space-y-4">
@@ -255,14 +267,14 @@ export function AgencyPlayView({
           </div>
         </div>
 
-        {invalidPrizes > 0 && (
+        {adjustedPrizes > 0 && (
           <div className="mt-3">
             <Alert
-              tone="warning"
-              title={`${invalidPrizes} premio(s) con apuesta por debajo del mínimo de agencia`}
+              tone="info"
+              title={`${adjustedPrizes} premio(s) completan el mínimo de agencia`}
             >
-              Revisá el monto del premio o la cantidad de cifras en la grilla de premios. La
-              apuesta mínima actual es {formatARS(config.apuestaMinimaAgencia)}.
+              La suma de la apuesta ideal no llegó a {formatARS(config.apuestaMinimaAgencia)}. El
+              total se completó a ese mínimo y se repartió entre las terminaciones del premio.
             </Alert>
           </div>
         )}
@@ -279,21 +291,19 @@ export function AgencyPlayView({
       ) : (
         <div className="space-y-4">
           {plan.planes.map((prizePlan) => {
-            const validation = validatePrizeAmount(
-              prizePlan.prize.montoPremio,
-              prizePlan.prize.digitos,
-              config.apuestaMinimaAgencia,
-            )
             return (
               <Card key={prizePlan.prize.id} className="overflow-hidden">
                 <div
                   className={cn(
                     'flex flex-wrap items-start justify-between gap-3 border-b px-4 py-3',
-                    prizePlan.valido
-                      ? 'border-slate-100 bg-gradient-to-r from-pitch-50/70 to-white'
-                      : 'border-amber-200 bg-amber-50/70',
+                    prizePlan.lineas.length === 0
+                      ? 'border-slate-100 bg-white'
+                      : prizePlan.minimoAplicado
+                        ? 'border-sky-100 bg-sky-50/60'
+                        : 'border-slate-100 bg-gradient-to-r from-pitch-50/70 to-white',
                   )}
                 >
+
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge
@@ -324,10 +334,10 @@ export function AgencyPlayView({
                   </div>
                   <div className="text-right">
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                      Apuesta unitaria · Costo
+                      Apuesta ideal · Costo
                     </p>
                     <p className="font-display text-base font-bold tabular-nums text-slate-900">
-                      {formatARS(prizePlan.apuestaUnitaria, true)}
+                      {formatARS(prizePlan.apuestaUnitariaIdeal, true)}
                       <span className="ml-1.5 text-xs font-medium text-slate-400">
                         → {formatARS(prizePlan.costoTotal, true)}
                       </span>
@@ -339,22 +349,6 @@ export function AgencyPlayView({
                 </div>
 
                 <div className="px-4 py-3">
-                  {prizePlan.valido ? (
-                    <div className="mb-3 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-800 ring-1 ring-inset ring-emerald-200">
-                      <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        <strong>Validación OK:</strong> {validation.mensaje} {validation.detalle}
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="mb-3 flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-900 ring-1 ring-inset ring-amber-200">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                      <span>
-                        <strong>Atención:</strong> {validation.mensaje} {validation.detalle}
-                      </span>
-                    </div>
-                  )}
-
                   {prizePlan.lineas.length === 0 ? (
                     <div className="flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-4 text-xs text-slate-500">
                       <Ticket className="h-4 w-4 text-slate-400" />
@@ -362,6 +356,41 @@ export function AgencyPlayView({
                       <strong>{CONDICION_PARTICIPACION_SHORT[prizePlan.prize.condicionParticipacion]}</strong>.
                     </div>
                   ) : (
+                    <>
+                      {prizePlan.minimoAplicado ? (
+                        <div className="mb-3 flex items-start gap-2 rounded-xl bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-900 ring-1 ring-inset ring-sky-200">
+                          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            <strong>Mínimo de agencia aplicado:</strong> la apuesta ideal es{' '}
+                            {formatARS(prizePlan.apuestaUnitariaIdeal, true)} y la suma ideal era{' '}
+                            {formatARS(prizePlan.costoIdeal, true)}. Se completó a{' '}
+                            {formatARS(prizePlan.costoTotal, true)} (mínimo{' '}
+                            {formatARS(config.apuestaMinimaAgencia)}) repartido entre las{' '}
+                            {prizePlan.lineas.length} terminación(es).
+                          </span>
+                        </div>
+                      ) : !prizePlan.valido ? (
+                        <div className="mb-3 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            <strong>Cobertura con apuesta ideal:</strong>{' '}
+                            {formatARS(prizePlan.apuestaUnitariaIdeal, true)} por terminación ×{' '}
+                            {prizePlan.lineas.length} terminación(es) ={' '}
+                            {formatARS(prizePlan.costoTotal, true)}. Alcanza el mínimo de agencia de{' '}
+                            {formatARS(config.apuestaMinimaAgencia)} sin ajustes.
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="mb-3 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                          <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                          <span>
+                            <strong>Validación OK:</strong> apuesta ideal{' '}
+                            {formatARS(prizePlan.apuestaUnitariaIdeal, true)} por terminación ·
+                            costo total {formatARS(prizePlan.costoTotal, true)}.
+                          </span>
+                        </div>
+                      )}
+
                     <div className="overflow-x-auto">
                       <table className="w-full min-w-[520px] border-collapse">
                         <thead>
@@ -411,6 +440,7 @@ export function AgencyPlayView({
                         </tfoot>
                       </table>
                     </div>
+                    </>
                   )}
                 </div>
               </Card>

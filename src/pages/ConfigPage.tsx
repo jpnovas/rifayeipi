@@ -416,7 +416,7 @@ export function ConfigPage() {
             </Field>
             <Field
               label="Apuesta mínima en agencia ($)"
-              hint={`Por defecto ${formatARS(APUESTA_MINIMA_AGENCIA)}. Se usa para validar todos los premios.`}
+              hint={`Por defecto ${formatARS(APUESTA_MINIMA_AGENCIA)}. Es el mínimo total por jugada: se reparte entre las terminaciones y, si la suma ideal no alcanza, se completa hasta este valor.`}
             >
               <Input
                 type="number"
@@ -534,7 +534,8 @@ export function ConfigPage() {
               </p>
               <p>
                 <strong className="text-slate-700">Apuesta mínima:</strong>{' '}
-                {formatARS(draft.apuestaMinimaAgencia)} por número/terminación en agencia.
+                {formatARS(draft.apuestaMinimaAgencia)} total por jugada en agencia. Se reparte entre
+                las terminaciones; si la suma ideal no llega, se completa al mínimo.
               </p>
               <p>
                 <strong className="text-slate-700">Fechas programadas:</strong>{' '}
@@ -633,11 +634,13 @@ export function ConfigPage() {
                             </Badge>
                           ) : (
                             <div>
-                              <Badge className="bg-amber-50 text-amber-800 ring-amber-200">
-                                Revisar monto
+                              <Badge className="bg-sky-50 text-sky-700 ring-sky-200">
+                                Mínimo total
                               </Badge>
-                              <p className="mt-1 max-w-[230px] text-[10px] leading-relaxed text-amber-700">
-                                {validation.mensaje}
+                              <p className="mt-1 max-w-[230px] text-[10px] leading-relaxed text-sky-700">
+                                Ideal {formatARS(validation.apuestaIdeal, true)} por terminación. Se
+                                suma entre terminaciones; si no alcanza{' '}
+                                {formatARS(draft.apuestaMinimaAgencia)}, se completa al mínimo.
                               </p>
                             </div>
                           )}
@@ -921,7 +924,7 @@ function PrizeEditorModal({
     nameOk &&
     dateOk &&
     !digitsTooBig &&
-    validation.valido &&
+    monto > 0 &&
     recurrenceOk &&
     posicion >= 1
 
@@ -999,7 +1002,7 @@ function PrizeEditorModal({
           <p className="text-[11px] text-slate-500">
             {canSave
               ? 'Listo para guardar en la grilla.'
-              : 'Completá nombre, fecha y un monto válido para la apuesta mínima de agencia.'}
+              : 'Completá nombre, fecha y un monto mayor a cero.'}
           </p>
           <div className="flex gap-2">
             <Button variant="secondary" onClick={onClose}>
@@ -1121,7 +1124,7 @@ function PrizeEditorModal({
             'rounded-2xl p-4 ring-1 ring-inset',
             validation.valido
               ? 'bg-emerald-50 ring-emerald-200'
-              : 'bg-amber-50 ring-amber-200',
+              : 'bg-sky-50 ring-sky-200',
           )}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1129,7 +1132,7 @@ function PrizeEditorModal({
               <p
                 className={cn(
                   'flex items-center gap-1.5 text-xs font-semibold',
-                  validation.valido ? 'text-emerald-900' : 'text-amber-900',
+                  validation.valido ? 'text-emerald-900' : 'text-sky-900',
                 )}
               >
                 {validation.valido ? (
@@ -1137,12 +1140,12 @@ function PrizeEditorModal({
                 ) : (
                   <AlertTriangle className="h-4 w-4" />
                 )}
-                Validación en vivo · {formatARS(apuestaMinima)} de apuesta mínima
+                Validación en vivo · {formatARS(apuestaMinima)} de apuesta mínima total
               </p>
               <p
                 className={cn(
                   'mt-1 text-sm font-semibold leading-snug',
-                  validation.valido ? 'text-emerald-900' : 'text-amber-900',
+                  validation.valido ? 'text-emerald-900' : 'text-sky-900',
                 )}
               >
                 {validation.mensaje}
@@ -1150,7 +1153,7 @@ function PrizeEditorModal({
               <p
                 className={cn(
                   'mt-1 text-[11px] leading-relaxed',
-                  validation.valido ? 'text-emerald-800/80' : 'text-amber-800/90',
+                  validation.valido ? 'text-emerald-800/80' : 'text-sky-800/90',
                 )}
               >
                 {validation.detalle}
@@ -1175,26 +1178,34 @@ function PrizeEditorModal({
               </div>
             </div>
           </div>
+          {!validation.valido && monto > 0 && (
+            <p className="mt-3 rounded-xl bg-white/70 px-3 py-2 text-[11px] leading-relaxed text-sky-900 ring-1 ring-inset ring-sky-200">
+              <strong>Se puede guardar igual.</strong> En la agencia se suma el valor de todas las
+              terminaciones elegidas: si el total llega a {formatARS(apuestaMinima)}, cada una va con
+              su apuesta ideal; si no llega, se completa hasta {formatARS(apuestaMinima)} repartido
+              entre las terminaciones.
+            </p>
+          )}
           {!validation.valido && validation.sugerenciaDigitos !== null && (
             <div className="mt-3">
               <Button
-                variant="amber"
+                variant="secondary"
                 size="sm"
                 onClick={() => {
                   if (validation.sugerenciaDigitos) setDigitos(validation.sugerenciaDigitos)
                 }}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                Usar {validation.sugerenciaDigitos} cifra
-                {validation.sugerenciaDigitos === 1 ? '' : 's'} · apuesta{' '}
+                Sugerir {validation.sugerenciaDigitos} cifra
+                {validation.sugerenciaDigitos === 1 ? '' : 's'} · apuesta ideal{' '}
                 {formatARS(validation.sugerenciaApuesta ?? 0, true)}
               </Button>
             </div>
           )}
           {monto > 0 && !validation.valido && validation.sugerenciaDigitos === null && (
-            <p className="mt-3 text-[11px] font-medium text-amber-900">
-              El monto no alcanza ni siquiera para 1 cifra con la apuesta mínima actual. Subí el monto
-              del premio o bajá la apuesta mínima en el bloque 1.
+            <p className="mt-3 text-[11px] font-medium text-sky-900">
+              La apuesta ideal es muy baja incluso para 1 cifra; se puede guardar y la jugada se
+              completará automáticamente al mínimo de agencia.
             </p>
           )}
         </div>

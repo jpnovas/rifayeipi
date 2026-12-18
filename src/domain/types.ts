@@ -261,10 +261,17 @@ export interface AgencyPrizeLine {
 export interface AgencyPrizePlan {
   prize: PrizeItem
   multiplicador: number
+  /** Apuesta ideal por unidad de cobertura, antes de aplicar el mínimo total. */
+  apuestaUnitariaIdeal: number
+  /** Apuesta efectiva promedio por unidad de cobertura tras aplicar el mínimo total. */
   apuestaUnitaria: number
   premioMinimoQueCubre: number
-  /** false cuando la apuesta ideal no alcanza el mínimo de agencia. */
+  /** false cuando la apuesta ideal por sí sola no alcanza el mínimo de agencia. */
   valido: boolean
+  /** true cuando el total ideal no llegó al mínimo y se completó hasta el mínimo. */
+  minimoAplicado: boolean
+  /** Costo total usando estrictamente la apuesta ideal por línea. */
+  costoIdeal: number
   lineas: AgencyPrizeLine[]
   costoTotal: number
   boletasElegibles: number
@@ -288,7 +295,8 @@ export interface CoverageBudgetDate {
 export interface CoverageBudgetSummary {
   costoTotal: number
   porFecha: CoverageBudgetDate[]
-  premiosInvalidos: number
+  /** Premios cuyo total ideal quedó bajo el mínimo y se completó al mínimo de agencia. */
+  premiosConMinimoAplicado: number
   totalLineas: number
 }
 

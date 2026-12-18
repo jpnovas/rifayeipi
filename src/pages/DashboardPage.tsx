@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CalendarClock,
   CheckCircle2,
+  Info,
   TicketCheck,
   Trophy,
   Users,
@@ -179,15 +180,15 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: Page) => void
             icon={Trophy}
             tone="blue"
             footer={
-              budget.premiosInvalidos > 0 ? (
-                <div className="flex items-center gap-2 text-[11px] font-medium text-amber-700">
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  {budget.premiosInvalidos} premio(s) debajo de la apuesta mínima
+              budget.premiosConMinimoAplicado > 0 ? (
+                <div className="flex items-center gap-2 text-[11px] font-medium text-sky-700">
+                  <Info className="h-3.5 w-3.5" />
+                  {budget.premiosConMinimoAplicado} premio(s) completados al mínimo de agencia
                 </div>
               ) : (
                 <div className="flex items-center gap-2 text-[11px] text-emerald-700">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  Todos los premios validados contra la apuesta mínima
+                  Cobertura calculada con la apuesta ideal por terminación
                 </div>
               )
             }

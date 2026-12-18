@@ -4,6 +4,7 @@ import {
   buildOverdueTickets,
   buildPrizePlan,
   computeCoverageBudget,
+  distributeLineAmounts,
   getNextPrizeDate,
   getPrizeDates,
   getUpcomingPrizeDates,
@@ -152,6 +153,44 @@ describe('agencyEngine · truncado y agrupación', () => {
     expect(individual.costoTotal).toBe(1000)
   })
 
+  it('aplica el mínimo de agencia al total del premio: 10 números de $20 suman $200; 1 número se completa a $100', () => {
+    const config = makeConfig()
+    const smallPrize = makePrize({
+      montoPremio: 1400,
+      digitos: 2,
+      reglaGanadores: 'A_REPARTIR',
+    })
+    const tickets = Array.from({ length: 10 }, (_, index) =>
+      makeTicket(index + 1, [String(index + 1).padStart(4, '0')]),
+    )
+
+    const tenNumbers = buildPrizePlan(config, tickets, smallPrize)
+    expect(tenNumbers.apuestaUnitariaIdeal).toBe(20)
+    expect(tenNumbers.valido).toBe(false)
+    expect(tenNumbers.minimoAplicado).toBe(false)
+    expect(tenNumbers.costoIdeal).toBe(200)
+    expect(tenNumbers.costoTotal).toBe(200)
+    expect(tenNumbers.lineas).toHaveLength(10)
+    expect(tenNumbers.lineas.every((line) => line.montoAApostar === 20)).toBe(true)
+
+    const oneNumber = buildPrizePlan(config, [tickets[0]], smallPrize)
+    expect(oneNumber.apuestaUnitariaIdeal).toBe(20)
+    expect(oneNumber.minimoAplicado).toBe(true)
+    expect(oneNumber.costoIdeal).toBe(20)
+    expect(oneNumber.costoTotal).toBe(100)
+    expect(oneNumber.lineas.map((line) => line.montoAApostar)).toEqual([100])
+
+    const threeNumbers = buildPrizePlan(config, tickets.slice(0, 3), smallPrize)
+    expect(threeNumbers.minimoAplicado).toBe(true)
+    expect(threeNumbers.costoTotal).toBe(100)
+    expect(
+      threeNumbers.lineas.map((line) => line.montoAApostar).sort((a, b) => a - b),
+    ).toEqual([33.33, 33.33, 33.34])
+    expect(threeNumbers.lineas.every((line) => line.montoAApostar >= 20)).toBe(true)
+
+    expect(distributeLineAmounts(20, [1, 2], 100)).toEqual([33.33, 66.67])
+  })
+
   it('calcula el plan por fecha, turnos ordenados y presupuesto total', () => {
     const config = makeConfig({
       prizes: [
@@ -232,22 +271,27 @@ describe('agencyEngine · truncado y agrupación', () => {
     expect(dayJuly.planes.map((plan) => plan.prize.id)).toEqual(['p-invalid', 'p3'])
     const invalidPlan = dayJuly.planes.find((plan) => plan.prize.id === 'p-invalid')!
     expect(invalidPlan.valido).toBe(false)
-    expect(invalidPlan.apuestaUnitaria).toBe(4)
+    expect(invalidPlan.minimoAplicado).toBe(true)
+    expect(invalidPlan.apuestaUnitariaIdeal).toBe(4)
+    expect(invalidPlan.apuestaUnitaria).toBe(25)
+    expect(invalidPlan.costoIdeal).toBe(16)
     expect(invalidPlan.lineas.map((line) => line.terminacion)).toEqual(['1238', '4567', '7788', '9900'])
-    expect(invalidPlan.costoTotal).toBe(16)
+    expect(invalidPlan.lineas.map((line) => line.montoAApostar)).toEqual([25, 25, 25, 25])
+    expect(invalidPlan.costoTotal).toBe(100)
     const finalPlan = dayJuly.planes.find((plan) => plan.prize.id === 'p3')!
     expect(finalPlan.valido).toBe(true)
+    expect(finalPlan.minimoAplicado).toBe(false)
     expect(finalPlan.lineas.map((line) => line.terminacion)).toEqual(['1238', '4567'])
     expect(finalPlan.costoTotal).toBe(200)
-    expect(dayJuly.costoTotal).toBe(216)
+    expect(dayJuly.costoTotal).toBe(300)
 
     const budget = computeCoverageBudget(config, tickets)
     expect(budget.porFecha.map((item) => item.fecha)).toEqual(['2026-06-01', '2026-07-01'])
-    expect(budget.porFecha.map((item) => item.costoTotal)).toEqual([4800, 216])
+    expect(budget.porFecha.map((item) => item.costoTotal)).toEqual([4800, 300])
     expect(budget.porFecha.map((item) => item.cantidadLineas)).toEqual([8, 6])
-    expect(budget.costoTotal).toBe(5016)
+    expect(budget.costoTotal).toBe(5100)
     expect(budget.totalLineas).toBe(14)
-    expect(budget.premiosInvalidos).toBe(1)
+    expect(budget.premiosConMinimoAplicado).toBe(1)
 
     expect(getPrizeDates(config)).toEqual(['2026-06-01', '2026-07-01'])
     expect(getNextPrizeDate(config, '2026-06-01')).toBe('2026-06-01')

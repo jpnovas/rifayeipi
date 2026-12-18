@@ -15,9 +15,9 @@ describe('validation · configuración unificada', () => {
     expect(issues.some((issue) => issue.field === 'prizes' && issue.severity === 'error')).toBe(true)
   })
 
-  it('rechaza un premio con apuesta ideal debajo del mínimo e informa sugerencia', () => {
+  it('permite guardar un premio con apuesta ideal debajo del mínimo y muestra advertencia', () => {
     const prize: PrizeItem = {
-      id: 'p-invalid',
+      id: 'p-small',
       nombre: 'Helado',
       fecha: '2026-06-15',
       turnoLoteria: 'VESPERTINA',
@@ -31,9 +31,13 @@ describe('validation · configuración unificada', () => {
     const prizeError = issues.find(
       (issue) => issue.field === 'prizes.0' && issue.severity === 'error',
     )
-    expect(prizeError).toBeDefined()
-    expect(prizeError?.message).toContain('4,00')
-    expect(prizeError?.message).toContain('2 cifras')
+    const prizeWarning = issues.find(
+      (issue) => issue.field === 'prizes.0' && issue.severity === 'warning',
+    )
+    expect(prizeError).toBeUndefined()
+    expect(prizeWarning).toBeDefined()
+    expect(prizeWarning?.message).toContain('Se puede guardar igual')
+    expect(prizeWarning?.message).toContain('2 cifras')
   })
 
   it('valida cifras máximas contra el inventario, fecha y posición', () => {

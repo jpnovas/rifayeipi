@@ -1,5 +1,5 @@
 import type { CashBonusSelection, RaffleConfig, Ticket } from './types'
-import { daysBetween } from './format'
+import { daysBetween, formatARS } from './format'
 import { canFitInventory, inventoryCapacity, requiredNumbers } from './inventory'
 import {
   APUESTA_MINIMA_AGENCIA,
@@ -116,7 +116,10 @@ export function validateConfig(config: RaffleConfig): ConfigIssue[] {
     } else if (isPrizeDigits(prize.digitos)) {
       const validation = validatePrizeAmount(prize.montoPremio, prize.digitos, apuestaMinima)
       if (!validation.valido) {
-        error(field, `${label}: ${validation.mensaje} ${validation.detalle}`)
+        warning(
+          field,
+          `${label}: ${validation.mensaje} ${validation.detalle} Se puede guardar igual: en agencia se suma el total de las terminaciones y, si no alcanza ${formatARS(apuestaMinima)}, se completa hasta el mínimo.`,
+        )
       }
     }
   })

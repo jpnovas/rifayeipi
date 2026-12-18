@@ -123,6 +123,47 @@ export function isTicketEligibleForCondition(
   return getInstallmentStatus(config, ticket, referenceDate).overdueCount === 0
 }
 
+/**
+ * Reparte el total a apostar entre las líneas del premio.
+ * - Si la suma ideal alcanza el mínimo de agencia, cada línea va con su ideal.
+ * - Si no alcanza, se completa el total al mínimo de agencia en forma
+ *   proporcional a la multiplicidad de cada línea (boletas en INDIVIDUAL).
+ * Los importes se reparten en centavos exactos y ninguna línea queda por
+ * debajo de su apuesta ideal.
+ */
+export function distributeLineAmounts(
+  apuestaUnitariaIdeal: number,
+  multiplicidades: number[],
+  apuestaMinima: number,
+): number[] {
+  if (multiplicidades.length === 0) return []
+  const idealUnitCents = Math.round(apuestaUnitariaIdeal * 100)
+  const idealAmountsCents = multiplicidades.map((multiplicidad) => idealUnitCents * multiplicidad)
+  const idealTotalCents = idealAmountsCents.reduce((sum, amount) => sum + amount, 0)
+  const minimumCents = Math.round(apuestaMinima * 100)
+
+  if (idealTotalCents >= minimumCents) {
+    return idealAmountsCents.map((cents) => round2(cents / 100))
+  }
+
+  const totalUnits = multiplicidades.reduce((sum, multiplicidad) => sum + multiplicidad, 0)
+  if (totalUnits <= 0) return multiplicidades.map(() => 0)
+
+  const rawShares = multiplicidades.map((multiplicidad) => (minimumCents * multiplicidad) / totalUnits)
+  const shares = rawShares.map((share) => Math.floor(share))
+  let remainder = minimumCents - shares.reduce((sum, share) => sum + share, 0)
+  const order = rawShares
+    .map((share, index) => ({ index, fraction: share - Math.floor(share) }))
+    .sort((a, b) => b.fraction - a.fraction || a.index - b.index)
+  let cursor = 0
+  while (remainder > 0) {
+    shares[order[cursor % order.length].index] += 1
+    cursor += 1
+    remainder -= 1
+  }
+  return shares.map((cents) => round2(cents / 100))
+}
+
 export function buildPrizePlan(
   config: RaffleConfig,
   tickets: Ticket[],
@@ -134,7 +175,8 @@ export function buildPrizePlan(
     config.apuestaMinimaAgencia,
   )
   const multiplicador = getQuinielaMultiplier(prize.digitos)
-  const apuestaUnitaria = validation.apuestaIdeal || calcApuestaIdeal(prize.montoPremio, prize.digitos)
+  const apuestaUnitariaIdeal =
+    validation.apuestaIdeal || calcApuestaIdeal(prize.montoPremio, prize.digitos)
   const premioMinimoQueCubre =
     validation.premioMinimoQueCubre ||
     calcPremioMinimoQueCubre(config.apuestaMinimaAgencia, prize.digitos)
@@ -159,31 +201,49 @@ export function buildPrizePlan(
     }
   }
 
-  const lineas: AgencyPrizeLine[] = [...grouped.entries()]
-    .sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true }))
-    .map(([terminacion, entry]) => {
-      const cantidadBoletas = entry.ticketNumbers.size
-      const montoAApostar =
-        prize.reglaGanadores === 'A_REPARTIR'
-          ? apuestaUnitaria
-          : round2(apuestaUnitaria * cantidadBoletas)
-      return {
-        terminacion,
-        cantidadBoletas,
-        montoAApostar,
-        ticketNumbers: [...entry.ticketNumbers].sort((a, b) => a - b),
-        numbers: [...entry.numbers].sort(),
-      }
-    })
+  const entries = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true }))
+  const multiplicidades = entries.map(([, entry]) =>
+    prize.reglaGanadores === 'A_REPARTIR' ? 1 : entry.ticketNumbers.size,
+  )
+  const montos = distributeLineAmounts(
+    apuestaUnitariaIdeal,
+    multiplicidades,
+    validation.apuestaMinima,
+  )
+
+  const lineas: AgencyPrizeLine[] = entries.map(([terminacion, entry], index) => {
+    const cantidadBoletas = entry.ticketNumbers.size
+    return {
+      terminacion,
+      cantidadBoletas,
+      montoAApostar: montos[index] ?? 0,
+      ticketNumbers: [...entry.ticketNumbers].sort((a, b) => a - b),
+      numbers: [...entry.numbers].sort(),
+    }
+  })
+
+  const idealCents = multiplicidades.reduce(
+    (sum, multiplicidad) => sum + Math.round(apuestaUnitariaIdeal * 100) * multiplicidad,
+    0,
+  )
+  const minimumCents = Math.round(validation.apuestaMinima * 100)
+  const minimoAplicado = lineas.length > 0 && idealCents < minimumCents
+  const totalUnits = multiplicidades.reduce((sum, multiplicidad) => sum + multiplicidad, 0)
+  const costoIdeal = round2(idealCents / 100)
+  const costoTotal = round2(lineas.reduce((sum, line) => sum + line.montoAApostar, 0))
+  const apuestaUnitaria = totalUnits > 0 ? round2(costoTotal / totalUnits) : apuestaUnitariaIdeal
 
   return {
     prize,
     multiplicador,
+    apuestaUnitariaIdeal,
     apuestaUnitaria,
     premioMinimoQueCubre,
     valido: validation.valido,
+    minimoAplicado,
+    costoIdeal,
     lineas,
-    costoTotal: round2(lineas.reduce((sum, line) => sum + line.montoAApostar, 0)),
+    costoTotal,
     boletasElegibles: eligibleTickets.size,
   }
 }
@@ -218,13 +278,13 @@ export function computeCoverageBudget(
   const dates = getPrizeDates(config)
   const porFecha = dates.map((fecha) => {
     const dayPlan = buildAgencyDayPlan(config, tickets, fecha)
-    const invalid = dayPlan.planes.filter((plan) => !plan.valido).length
+    const conMinimo = dayPlan.planes.filter((plan) => plan.minimoAplicado).length
     return {
       fecha,
       costoTotal: dayPlan.costoTotal,
       cantidadPremios: dayPlan.planes.length,
       cantidadLineas: dayPlan.totalLineas,
-      premiosInvalidos: invalid,
+      conMinimo,
     }
   })
   return {
@@ -235,7 +295,7 @@ export function computeCoverageBudget(
       cantidadPremios,
       cantidadLineas,
     })),
-    premiosInvalidos: porFecha.reduce((sum, item) => sum + item.premiosInvalidos, 0),
+    premiosConMinimoAplicado: porFecha.reduce((sum, item) => sum + item.conMinimo, 0),
     totalLineas: porFecha.reduce((sum, item) => sum + item.cantidadLineas, 0),
   }
 }
