@@ -1,10 +1,9 @@
 import type {
   Buyer,
-  CashBonusConfig,
   ExtraordinaryIncomeEntry,
   Payment,
   PaymentMethod,
-  PrizeConfig,
+  PrizeItem,
   RaffleConfig,
   RaffleSnapshot,
   Seller,
@@ -12,42 +11,66 @@ import type {
 } from './types'
 import { addDaysISO, nowISO, uid } from './ids'
 import { buildInventory } from './inventory'
-import { prizeEconomics } from './coverageEngine'
+import { toDateInput } from './format'
+import { addDaysToDate, todayDateOnly } from './quinielaCalculator'
 
-export const DEFAULT_PRIZES: PrizeConfig[] = [
-  {
-    id: 'prize_final_head',
-    rankLabel: 'Gran Final - 1° Premio (cabeza)',
-    description: 'Cuatriciclo 0km (valor ref. $5.250.000)',
-    marketValue: 5_250_000,
-    lotteryLocations: 1,
-    baseMultiplier: 3500,
-    ...prizeEconomics({
-      id: 'prize_final_head',
-      rankLabel: 'Gran Final - 1° Premio (cabeza)',
-      description: 'Cuatriciclo 0km (valor ref. $5.250.000)',
-      marketValue: 5_250_000,
-      lotteryLocations: 1,
-      baseMultiplier: 3500,
-      effectiveMultiplier: 0,
-      betPerNumber: 0,
-    }),
-  },
-]
-
-export const DEFAULT_CASH_BONUS: CashBonusConfig = {
-  enabled: true,
-  prizeDescription: 'Súper Auto 0km (Bono Pago Contado)',
-  targetPrizeValue: 0,
-  stage1Digits: 2,
-  stage1BetPerTicket: 85,
-  stage1Multiplier: 70,
-  stage2Digits: 4,
-  stage2Multiplier: 3500,
+export function buildDefaultPrizes(drawDateIso: string): PrizeItem[] {
+  const today = todayDateOnly()
+  const finalDate = toDateInput(drawDateIso) || addDaysToDate(today, 90)
+  const firstDate = addDaysToDate(today, 7)
+  const secondDate = addDaysToDate(today, 21)
+  return [
+    {
+      id: 'prize_helado',
+      nombre: 'Helado 2 kg para compartir',
+      fecha: firstDate,
+      turnoLoteria: 'VESPERTINA',
+      montoPremio: 14_000,
+      digitos: 2,
+      posicion: 1,
+      reglaGanadores: 'A_REPARTIR',
+      condicionParticipacion: 'TODOS',
+    },
+    {
+      id: 'prize_cena',
+      nombre: 'Cena para dos personas',
+      fecha: secondDate,
+      turnoLoteria: 'VESPERTINA',
+      montoPremio: 70_000,
+      digitos: 2,
+      posicion: 1,
+      reglaGanadores: 'A_REPARTIR',
+      condicionParticipacion: 'CUOTA_AL_DIA',
+    },
+    {
+      id: 'prize_bono_contado',
+      nombre: 'Bono Pago Contado',
+      fecha: finalDate,
+      turnoLoteria: 'VESPERTINA',
+      montoPremio: 350_000,
+      digitos: 4,
+      posicion: 1,
+      reglaGanadores: 'INDIVIDUAL',
+      condicionParticipacion: 'BONO_CONTADO',
+    },
+    {
+      id: 'prize_gran_final',
+      nombre: 'Gran Premio: Moto 0 km',
+      fecha: finalDate,
+      turnoLoteria: 'NOCTURNA',
+      montoPremio: 1_050_000,
+      digitos: 4,
+      posicion: 1,
+      reglaGanadores: 'INDIVIDUAL',
+      condicionParticipacion: 'PAGO_TOTAL',
+    },
+  ]
 }
 
 export function makeConfig(overrides: Partial<RaffleConfig> = {}): RaffleConfig {
   const now = nowISO()
+  const drawDate = overrides.drawDate ?? addDaysISO(90)
+  const cashPaymentDeadline = overrides.cashPaymentDeadline ?? addDaysISO(30)
   const base: RaffleConfig = {
     id: uid('raffle'),
     clubName: 'Club Social y Deportivo 12 de Octubre',
@@ -59,17 +82,18 @@ export function makeConfig(overrides: Partial<RaffleConfig> = {}): RaffleConfig 
     ticketPrice: 20_000,
     installmentsCount: 4,
     installmentValue: 5_000,
-    cashPaymentDeadline: addDaysISO(30),
-    drawDate: addDaysISO(120),
-    prizes: DEFAULT_PRIZES.map((prize) => ({ ...prize })),
-    cashBonusConfig: { ...DEFAULT_CASH_BONUS },
+    cashPaymentDeadline,
+    drawDate,
+    prizes: buildDefaultPrizes(drawDate),
+    apuestaMinimaAgencia: 100,
     maxBetPerNumberAlert: 10_000,
     installmentIntervalDays: 30,
     numberSeed: 12062026,
     createdAt: now,
     updatedAt: now,
   }
-  const merged = { ...base, ...overrides }
+  const merged: RaffleConfig = { ...base, ...overrides }
+  merged.prizes = (overrides.prizes ?? base.prizes).map((prize) => ({ ...prize }))
   merged.installmentValue =
     overrides.installmentValue ?? merged.ticketPrice / Math.max(1, merged.installmentsCount)
   return merged
@@ -277,30 +301,21 @@ export function createDemoSnapshot(): RaffleSnapshot {
   const finalizeFull = (ticket: Ticket) => {
     if (ticket.totalPaid >= config.ticketPrice - 0.01) {
       ticket.status = 'PAID_FULL'
-      ticket.historyLog.push(history('PAID_FULL', 'Boleta paga en su totalidad. Entra en cobertura.', 2))
+      ticket.historyLog.push(
+        history('PAID_FULL', 'Boleta paga en su totalidad: cumple la condición de pago total.', 2),
+      )
     }
   }
 
-  // 1) 9 boletas de contado, pagas y elegibles al Bono Auto.
+  // 1) 9 boletas de contado, pagas y elegibles a premios con condición BONO_CONTADO.
   for (let i = 0; i < 9; i += 1) {
     const ticket = planTicket(1 + i, i, 'cash', 20 + i * 2)
-    const paid = payment(1, config.ticketPrice, nextMethod(), 18 + i * 2, 'Pago contado')
+    const paid = payment(1, config.ticketPrice, 'CASH', 18 + i * 2, 'Pago contado')
     ticket.payments = [paid]
     ticket.totalPaid = paid.amount
     ticket.isEligibleForCashBonus = true
-    // Duplicamos adrede algunas terminaciones de 2 cifras para probar el agrupador.
-    const stage1Choices = ['28', '28', '45', '45', '45', '07', '13', '64', '90']
-    const stage2Choices = ['1428', '6428', '2545', '8745', '1045', '3307', '9013', '2864', '1190']
-    ticket.cashBonusSelection = {
-      stage1Number2Digits: stage1Choices[i],
-      stage2Number4Digits: stage2Choices[i],
-    }
     ticket.historyLog.push(
-      history(
-        'CASH_BONUS',
-        `Bono Contado cargado: ${stage1Choices[i]} (Vespertina) y ${stage2Choices[i]} (Nocturna).`,
-        18 + i * 2,
-      ),
+      history('CASH_BONUS', 'Habilitada para premios de Bono Contado (pago contado en plazo).', 18 + i * 2),
     )
     finalizeFull(ticket)
   }
@@ -312,7 +327,7 @@ export function createDemoSnapshot(): RaffleSnapshot {
     finalizeFull(ticket)
   }
 
-  // 3) 14 boletas en curso (5 con cuotas vencidas para probar el corte por mora).
+  // 3) 14 boletas en curso (5 con cuotas vencidas para probar la vista de mora).
   for (let i = 0; i < 14; i += 1) {
     const overdue = i < 5
     const soldDaysAgo = overdue ? 95 + i * 5 : 20 + i * 4
@@ -321,22 +336,30 @@ export function createDemoSnapshot(): RaffleSnapshot {
     addPayments(ticket, paidCount, nextMethod(), soldDaysAgo - 2)
     if (overdue) {
       ticket.historyLog.push(
-        history('NOTE', 'Cuota vencida impaga: pendiente de corte por mora.', 5),
+        history('NOTE', 'Cuota vencida impaga: pendiente de suspensión o baja.', 5),
       )
     }
   }
 
-  // 4) 4 boletas caídas por mora, con dinero parcial cobrado.
-  for (let i = 0; i < 4; i += 1) {
+  // 4) 2 boletas caídas y 2 suspendidas, excluidas de los cálculos de agencia.
+  for (let i = 0; i < 2; i += 1) {
     const ticket = planTicket(35 + i, 34 + i, 'installments', 140 + i * 4)
     addPayments(ticket, 1 + (i % 2), 'CASH', 135 + i * 4)
     ticket.status = 'DEFAULTED'
     ticket.historyLog.push(
       history(
         'DEFAULTED',
-        'Dado de baja por falta de pago de la cuota 2. Números retenidos hasta su liberación.',
+        'Dada de baja por falta de pago. Números retenidos hasta su liberación.',
         8 + i,
       ),
+    )
+  }
+  for (let i = 0; i < 2; i += 1) {
+    const ticket = planTicket(37 + i, 36 + i, 'installments', 100 + i * 4)
+    addPayments(ticket, 1, 'TRANSFER', 96 + i * 4)
+    ticket.status = 'SUSPENDED'
+    ticket.historyLog.push(
+      history('SUSPENDED', 'Boleta suspendida por cuotas vencidas. No juega hasta reactivarse.', 7 + i),
     )
   }
 
@@ -352,11 +375,13 @@ export function createDemoSnapshot(): RaffleSnapshot {
     )
   }
 
-  // 6) 2 reservadas.
+  // 6) 2 reservadas (activas, aún sin pago completo).
   for (let i = 0; i < 2; i += 1) {
     const ticket = planTicket(43 + i, 38 + i, 'installments', 3 + i)
     ticket.status = 'RESERVED'
-    ticket.historyLog.push(history('NOTE', 'Reservada con seña acordada, sin pago registrado aún.', 3 + i))
+    ticket.historyLog.push(
+      history('NOTE', 'Reservada con seña acordada, sin pago registrado aún.', 3 + i),
+    )
   }
 
   // 7) 6 boletas en poder de vendedores, listas para vender.
@@ -372,7 +397,7 @@ export function createDemoSnapshot(): RaffleSnapshot {
     )
   }
 
-  // Boletas ya liberadas tras una caída anterior: negro contable en mora.
+  // Boletas ya liberadas tras una caída anterior: ingreso extraordinario.
   const ledger: ExtraordinaryIncomeEntry[] = [
     {
       id: uid('mora'),
@@ -403,15 +428,13 @@ export function createDemoSnapshot(): RaffleSnapshot {
     },
   ]
 
-  const assignedTotal = [
-    ...tickets.filter((ticket) => ticket.status !== 'AVAILABLE' || ticket.sellerId),
-  ].length
-  void assignedTotal
-
   return {
     version: 1,
     config,
-    sellers: DEMO_SELLERS.map((seller) => ({ ...seller, assignedTicketRange: { ...seller.assignedTicketRange } })),
+    sellers: DEMO_SELLERS.map((seller) => ({
+      ...seller,
+      assignedTicketRange: { ...seller.assignedTicketRange },
+    })),
     tickets,
     ledger,
   }

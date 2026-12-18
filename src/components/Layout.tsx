@@ -19,7 +19,7 @@ const NAV: { page: Page; label: string; shortLabel: string; icon: typeof LayoutD
   { page: 'dashboard', label: 'Panel ejecutivo', shortLabel: 'Panel', icon: LayoutDashboard },
   { page: 'tickets', label: 'Boletas', shortLabel: 'Boletas', icon: Ticket },
   { page: 'sellers', label: 'Vendedores', shortLabel: 'Vendedores', icon: Users },
-  { page: 'draw', label: 'Día del sorteo', shortLabel: 'Sorteo', icon: Dices },
+  { page: 'draw', label: 'Centro de Jugada', shortLabel: 'Agencia', icon: Dices },
   { page: 'config', label: 'Configuración', shortLabel: 'Config', icon: Settings2 },
 ]
 
@@ -130,7 +130,7 @@ export function Layout({
           </p>
           <div className="flex items-center gap-1.5 border-t border-white/10 pt-2 text-pitch-200/50">
             <Trophy className="h-3.5 w-3.5" />
-            <span>Motor de cobertura v1.0</span>
+            <span>Motor de cobertura unificado v2.0</span>
           </div>
         </div>
       </aside>

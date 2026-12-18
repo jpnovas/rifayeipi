@@ -6,17 +6,19 @@ export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
   IN_PROGRESS: 'En cuotas',
   PAID_FULL: 'Paga total',
   WINNER_EXEMPT: 'Ganadora bonificada',
-  DEFAULTED: 'Ca?da',
+  DEFAULTED: 'Caída',
+  SUSPENDED: 'Suspendida',
   RETURNED: 'Devuelta',
 }
 
 export const TICKET_STATUS_DESCRIPTIONS: Record<TicketStatus, string> = {
   AVAILABLE: 'Sin vender o liberada para reventa.',
-  RESERVED: 'Apartada con se?a o reserva verbal.',
+  RESERVED: 'Apartada con seña o reserva verbal.',
   IN_PROGRESS: 'Vendida con plan de cuotas en curso.',
-  PAID_FULL: 'Cobrada al 100%: entra en la cobertura.',
-  WINNER_EXEMPT: 'Gan? sorteo mensual: cuotas restantes bonificadas, sigue participando.',
-  DEFAULTED: 'Con cuotas vencidas: no se juega hasta liberar.',
+  PAID_FULL: 'Cobrada al 100%: cumple la condición de pago total.',
+  WINNER_EXEMPT: 'Ganó un sorteo mensual: cuotas restantes bonificadas; sigue participando según su condición.',
+  DEFAULTED: 'Dada de baja por cuotas vencidas: excluida de los cálculos.',
+  SUSPENDED: 'Suspendida temporalmente por mora: excluida de los cálculos hasta reactivarla.',
   RETURNED: 'Devuelta por el vendedor: pendiente de liberar.',
 }
 
@@ -27,6 +29,7 @@ export const TICKET_STATUS_STYLES: Record<TicketStatus, string> = {
   PAID_FULL: 'bg-emerald-50 text-emerald-700 ring-emerald-200',
   WINNER_EXEMPT: 'bg-teal-50 text-teal-700 ring-teal-200',
   DEFAULTED: 'bg-rose-50 text-rose-700 ring-rose-200',
+  SUSPENDED: 'bg-orange-50 text-orange-700 ring-orange-200',
   RETURNED: 'bg-orange-50 text-orange-700 ring-orange-200',
 }
 
@@ -37,6 +40,7 @@ export const TICKET_STATUS_DOTS: Record<TicketStatus, string> = {
   PAID_FULL: 'bg-emerald-500',
   WINNER_EXEMPT: 'bg-teal-500',
   DEFAULTED: 'bg-rose-500',
+  SUSPENDED: 'bg-orange-500',
   RETURNED: 'bg-orange-500',
 }
 
@@ -68,14 +72,17 @@ export const RAFFLE_STATUS_STYLES: Record<RaffleStatus, string> = {
 }
 
 export const HISTORY_TYPE_LABELS: Record<string, string> = {
-  CREATED: 'Creaci?n',
-  ASSIGNED: 'Asignaci?n',
+  CREATED: 'Creación',
+  ASSIGNED: 'Asignación',
   SOLD: 'Venta',
   PAYMENT: 'Cobro',
   PAID_FULL: 'Pago total',
   CASH_BONUS: 'Bono Contado',
-  RETURNED: 'Devoluci?n',
-  DEFAULTED: 'Mora',
-  RELEASED: 'Liberaci?n',
+  RETURNED: 'Devolución',
+  DEFAULTED: 'Baja por mora',
+  SUSPENDED: 'Suspensión',
+  REACTIVATED: 'Reactivación',
+  CANCELLED: 'Baja',
+  RELEASED: 'Liberación',
   NOTE: 'Nota',
 }

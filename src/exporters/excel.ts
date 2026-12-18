@@ -1,11 +1,7 @@
 import * as XLSX from 'xlsx'
 import type {
-  CashBonusResolution,
-  CashBonusStage1Line,
-  CoverageLine,
-  CoverageSummary,
+  AgencyDayPlan,
   ExtraordinaryIncomeEntry,
-  NumberExposure,
   RaffleConfig,
   Seller,
   Ticket,
@@ -13,6 +9,10 @@ import type {
 import { computeSellerStats } from '../domain/stats'
 import { PAYMENT_METHOD_LABELS, TICKET_STATUS_LABELS } from '../domain/labels'
 import { formatDate } from '../domain/format'
+import {
+  CONDICION_PARTICIPACION_SHORT,
+  TURNO_LABELS,
+} from '../domain/quinielaCalculator'
 
 function slug(text: string): string {
   return text
@@ -28,101 +28,104 @@ function saveWorkbook(workbook: XLSX.WorkBook, filename: string): void {
   XLSX.writeFile(workbook, filename, { compression: true })
 }
 
-export function exportCoverageExcel(
-  config: RaffleConfig,
-  summary: CoverageSummary,
-  lines: CoverageLine[],
-  exposures: NumberExposure[],
-  stage1: CashBonusStage1Line[],
-  resolution: CashBonusResolution | null,
-): void {
+export function exportAgencyDayExcel(config: RaffleConfig, dayPlan: AgencyDayPlan): void {
   const workbook = XLSX.utils.book_new()
+  const dateLabel = formatDate(`${dayPlan.fecha}T12:00:00`)
 
-  const summaryRows = [
+  const summaryRows: (string | number)[][] = [
+    ['Concepto', 'Valor'],
     ['Club', config.clubName],
     ['Rifa', config.title],
-    ['Fecha de sorteo', formatDate(config.drawDate)],
-    ['Boletas pagas (cobertura)', summary.coveredTickets],
-    ['Números jugados', summary.totalNumbers],
-    ['Costo cobertura base', summary.baseCost],
-    ['Costo Bono Contado', summary.cashBonusCost],
-    ['Costo total de cobertura', summary.totalCost],
-    ['Costo promedio por boleta', summary.averageCostPerTicket],
-    ['Tope de banca por número', config.maxBetPerNumberAlert],
+    ['Fecha de la jugada', dateLabel],
+    ['Apuesta mínima en agencia', config.apuestaMinimaAgencia],
+    ['Premios del día', dayPlan.planes.length],
+    ['Líneas / terminaciones únicas', dayPlan.totalLineas],
+    ['Boletas elegibles', dayPlan.boletasElegibles],
+    ['Costo total del día', dayPlan.costoTotal],
     ['Generado', new Date().toLocaleString('es-AR')],
   ]
-  XLSX.utils.book_append_sheet(
-    workbook,
-    XLSX.utils.aoa_to_sheet([['Concepto', 'Valor'], ...summaryRows]),
-    'Resumen',
-  )
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(summaryRows), 'Resumen')
 
-  const baseRows = [
-    ['Puesto', 'Premio', 'Número', 'Apuesta', 'Boletas'],
-    ...lines.map((line) => [
-      line.rankLabel,
-      line.prizeDescription,
-      line.number,
-      line.amount,
-      line.ticketNumbers.join(' / '),
+  const rows: (string | number)[][] = [
+    ['Concepto', 'Valor'],
+    ...dayPlan.planes.map((plan) => [
+      `${TURNO_LABELS[plan.prize.turnoLoteria]} · ${plan.prize.nombre}`,
+      `${plan.lineas.length} terminaciones · costo $${plan.costoTotal}`,
     ]),
   ]
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(baseRows), 'Jugadas base')
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(rows), 'Premios')
 
-  const exposureRows = [
-    ['Número', 'Total a apostar', 'Supera tope', 'Posiciones', 'Boletas'],
-    ...exposures.map((exposure) => [
-      exposure.number,
-      exposure.totalAmount,
-      exposure.overLimit ? 'SÍ — dividir jugada' : 'No',
-      exposure.locations.map((location) => `${location.rankLabel}: $${location.amount}`).join(' | '),
-      exposure.ticketNumbers.join(' / '),
+  const playRows: (string | number)[][] = [
+    [
+      'Turno',
+      'Premio',
+      'Monto premio',
+      'Cifras',
+      'Regla',
+      'Condición',
+      'Apuesta unitaria',
+      'Número / Terminación',
+      'Cantidad de boletas',
+      'Monto a apostar ($)',
+      'Boletas',
+      'Números completos',
+    ],
+  ]
+  for (const plan of dayPlan.planes) {
+    for (const line of plan.lineas) {
+      playRows.push([
+        TURNO_LABELS[plan.prize.turnoLoteria],
+        plan.prize.nombre,
+        plan.prize.montoPremio,
+        plan.prize.digitos,
+        plan.prize.reglaGanadores === 'A_REPARTIR' ? 'A repartir' : 'Individual',
+        CONDICION_PARTICIPACION_SHORT[plan.prize.condicionParticipacion],
+        plan.apuestaUnitaria,
+        line.terminacion,
+        line.cantidadBoletas,
+        line.montoAApostar,
+        line.ticketNumbers.join(' / '),
+        line.numbers.join(' / '),
+      ])
+    }
+  }
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(playRows), 'Jugada agencia')
+
+  const detailRows: (string | number)[][] = [
+    [
+      'Turno',
+      'Premio',
+      'Fecha',
+      'Monto premio',
+      'Cifras',
+      'Multiplicador',
+      'Apuesta ideal',
+      'Regla',
+      'Condición',
+      'Boletas elegibles',
+      'Líneas',
+      'Costo',
+      'Estado',
+    ],
+    ...dayPlan.planes.map((plan) => [
+      TURNO_LABELS[plan.prize.turnoLoteria],
+      plan.prize.nombre,
+      formatDate(`${plan.prize.fecha}T12:00:00`),
+      plan.prize.montoPremio,
+      plan.prize.digitos,
+      plan.multiplicador,
+      plan.apuestaUnitaria,
+      plan.prize.reglaGanadores === 'A_REPARTIR' ? 'A repartir' : 'Individual',
+      CONDICION_PARTICIPACION_SHORT[plan.prize.condicionParticipacion],
+      plan.boletasElegibles,
+      plan.lineas.length,
+      plan.costoTotal,
+      plan.valido ? 'Válido' : 'Revisar monto mínimo',
     ]),
   ]
-  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(exposureRows), 'Exposición')
+  XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(detailRows), 'Detalle premios')
 
-  if (config.cashBonusConfig?.enabled) {
-    const stage1Rows = [
-      ['Número 2 cifras', 'Apuesta total', 'Veces elegido', 'Boletas', 'Compradores'],
-      ...stage1.map((line) => [
-        line.number2,
-        line.amount,
-        line.timesChosen,
-        line.ticketNumbers.join(' / '),
-        line.buyers.join(' / '),
-      ]),
-    ]
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(stage1Rows), 'Bono E1 Vespertina')
-  }
-
-  if (resolution) {
-    const stage2Rows = [
-      ['Número 4 cifras', 'Apuesta a la cabeza', 'Supera tope', 'Boletas', 'Compradores'],
-      ...resolution.lines.map((line) => [
-        line.number4,
-        line.amount,
-        line.overLimit ? 'SÍ — dividir jugada' : 'No',
-        line.ticketNumbers.join(' / '),
-        line.buyers.join(' / '),
-      ]),
-    ]
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(stage2Rows), 'Bono E2 Nocturna')
-    const winnersRows = [
-      ['Boleta', 'Comprador', 'N° Vespertina', 'Apuesta', 'Pago', 'N° Nocturna', 'Reinversión'],
-      ...resolution.winners.map((winner) => [
-        winner.ticketNumber,
-        winner.buyerName,
-        winner.number2,
-        winner.stake,
-        winner.payout,
-        winner.number4 ?? '—',
-        winner.reinvested,
-      ]),
-    ]
-    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet(winnersRows), 'Ganadores E1')
-  }
-
-  saveWorkbook(workbook, `${slug(config.title)}-cobertura.xlsx`)
+  saveWorkbook(workbook, `${slug(config.title)}-jugada-agencia-${dayPlan.fecha}.xlsx`)
 }
 
 export function exportCollectionExcel(
@@ -145,14 +148,20 @@ export function exportCollectionExcel(
       'Saldo',
       'Cuotas',
       'Cuotas pagas',
-      'Bono Contado',
+      'Elegible Bono Contado',
     ],
   ]
 
   const sellerById = new Map(sellers.map((seller) => [seller.id, seller]))
   for (const ticket of tickets) {
     if (ticket.status === 'AVAILABLE' && !ticket.sellerId) continue
-    if (ticket.status === 'RETURNED' || ticket.buyer || ticket.sellerId) {
+    if (
+      ticket.status === 'RETURNED' ||
+      ticket.status === 'DEFAULTED' ||
+      ticket.status === 'SUSPENDED' ||
+      ticket.buyer ||
+      ticket.sellerId
+    ) {
       rows.push([
         ticket.ticketNumber,
         ticket.assignedNumbers.join(' / '),
@@ -165,9 +174,7 @@ export function exportCollectionExcel(
         Math.max(0, config.ticketPrice - ticket.totalPaid),
         ticket.paymentPlan === 'INSTALLMENTS' ? config.installmentsCount : 1,
         ticket.payments.length,
-        ticket.cashBonusSelection
-          ? `${ticket.cashBonusSelection.stage1Number2Digits} / ${ticket.cashBonusSelection.stage2Number4Digits}`
-          : '',
+        ticket.isEligibleForCashBonus ? 'Sí' : 'No',
       ])
     }
   }
@@ -214,7 +221,11 @@ export function exportCollectionExcel(
     ...ledger.map((entry) => [
       entry.ticketNumber,
       entry.buyerName,
-      entry.reason === 'DEFAULT' ? 'Mora' : entry.reason === 'RETURN' ? 'Devolución' : 'Ajuste',
+      entry.reason === 'DEFAULT'
+        ? 'Mora / baja'
+        : entry.reason === 'RETURN'
+          ? 'Devolución'
+          : 'Ajuste',
       entry.amount,
       formatDate(entry.date),
       entry.note ?? '',
@@ -227,18 +238,29 @@ export function exportCollectionExcel(
 
 export function exportTicketsExcel(config: RaffleConfig, tickets: Ticket[]): void {
   const rows: (string | number)[][] = [
-    ['Boleta', 'Números', 'Estado', 'Comprador', 'Vendedor ID', 'Plan', 'Pagado', 'Cuotas pagas', 'Bono 2 cifras', 'Bono 4 cifras'],
+    [
+      'Boleta',
+      'Números',
+      'Estado',
+      'Comprador',
+      'Teléfono',
+      'Vendedor ID',
+      'Plan',
+      'Pagado',
+      'Cuotas pagas',
+      'Elegible Bono Contado',
+    ],
     ...tickets.map((ticket) => [
       ticket.ticketNumber,
       ticket.assignedNumbers.join(' / '),
       TICKET_STATUS_LABELS[ticket.status],
       ticket.buyer?.fullName ?? '',
+      ticket.buyer?.phone ?? '',
       ticket.sellerId ?? '',
       ticket.paymentPlan ?? '',
       ticket.totalPaid,
       ticket.payments.length,
-      ticket.cashBonusSelection?.stage1Number2Digits ?? '',
-      ticket.cashBonusSelection?.stage2Number4Digits ?? '',
+      ticket.isEligibleForCashBonus ? 'Sí' : 'No',
     ]),
   ]
   const workbook = XLSX.utils.book_new()

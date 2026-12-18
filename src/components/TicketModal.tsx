@@ -14,7 +14,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import { useAppStore } from '../store/useAppStore'
-import type { CashBonusSelection, PaymentMethod, PaymentPlan } from '../domain/types'
+import type { PaymentMethod, PaymentPlan } from '../domain/types'
 import { formatARS, formatDate, formatDateTime } from '../domain/format'
 import { ticketLabel } from '../domain/inventory'
 import { getInstallmentStatus } from '../domain/validation'
@@ -22,7 +22,6 @@ import {
   HISTORY_TYPE_LABELS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_PLAN_LABELS,
-  TICKET_STATUS_LABELS,
 } from '../domain/labels'
 import { TicketStatusBadge } from './TicketStatusBadge'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -40,6 +39,8 @@ import {
   cn,
 } from './ui'
 
+type ConfirmAction = 'suspend' | 'reactivate' | 'cancel'
+
 export function TicketModal({
   ticketNumber,
   onClose,
@@ -52,13 +53,11 @@ export function TicketModal({
   const ticket = useAppStore((state) =>
     state.tickets.find((item) => item.ticketNumber === ticketNumber),
   )
-  const setCashBonusSelection = useAppStore((state) => state.setCashBonusSelection)
-  const returnTicket = useAppStore((state) => state.returnTicket)
-  const markDefaulted = useAppStore((state) => state.markDefaulted)
-  const releaseDefaulted = useAppStore((state) => state.releaseDefaulted)
+  const suspendTicket = useAppStore((state) => state.suspendTicket)
+  const reactivateTicket = useAppStore((state) => state.reactivateTicket)
+  const cancelTicket = useAppStore((state) => state.cancelTicket)
 
-  const [confirm, setConfirm] = useState<'return' | 'default' | 'release' | null>(null)
-  const [editingBonus, setEditingBonus] = useState(false)
+  const [confirm, setConfirm] = useState<ConfirmAction | null>(null)
 
   const seller = sellers.find((item) => item.id === ticket?.sellerId) ?? null
   const installment = useMemo(
@@ -70,8 +69,14 @@ export function TicketModal({
 
   const remaining = Math.max(0, config.ticketPrice - ticket.totalPaid)
   const sold = Boolean(ticket.buyer)
-  const isLocked = ticket.status === 'DEFAULTED'
-  const canSell = ['AVAILABLE', 'RETURNED'].includes(ticket.status) || (!sold && ticket.status === 'RESERVED')
+  const isSuspended = ticket.status === 'SUSPENDED'
+  const isDefaulted = ticket.status === 'DEFAULTED'
+  const isLocked = isSuspended || isDefaulted
+  const canSell =
+    ['AVAILABLE', 'RETURNED'].includes(ticket.status) || (!sold && ticket.status === 'RESERVED')
+  const isActiveSold = ['RESERVED', 'IN_PROGRESS', 'PAID_FULL', 'WINNER_EXEMPT'].includes(
+    ticket.status,
+  )
 
   return (
     <>
@@ -91,7 +96,9 @@ export function TicketModal({
       >
         <div className="grid gap-5 lg:grid-cols-[1.55fr_1fr]">
           <div className="space-y-4">
-            {canSell && <SellForm ticketNumber={ticket.ticketNumber} currentSellerId={ticket.sellerId} />}
+            {canSell && (
+              <SellForm ticketNumber={ticket.ticketNumber} currentSellerId={ticket.sellerId} />
+            )}
 
             {sold && (
               <>
@@ -102,7 +109,9 @@ export function TicketModal({
                         <UserRound className="h-5 w-5" />
                       </span>
                       <div>
-                        <p className="text-sm font-semibold text-slate-900">{ticket.buyer?.fullName}</p>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {ticket.buyer?.fullName}
+                        </p>
                         <p className="text-xs text-slate-500">
                           {ticket.buyer?.phone}
                           {ticket.buyer?.dni ? ` · DNI ${ticket.buyer.dni}` : ''}
@@ -113,12 +122,16 @@ export function TicketModal({
                       </div>
                     </div>
                     <div className="text-right">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Plan</p>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Plan
+                      </p>
                       <p className="text-sm font-semibold text-slate-800">
                         {ticket.paymentPlan ? PAYMENT_PLAN_LABELS[ticket.paymentPlan] : '—'}
                       </p>
                       {ticket.soldAt && (
-                        <p className="text-[10px] text-slate-400">Vendida {formatDate(ticket.soldAt)}</p>
+                        <p className="text-[10px] text-slate-400">
+                          Vendida {formatDate(ticket.soldAt)}
+                        </p>
                       )}
                     </div>
                   </div>
@@ -138,7 +151,9 @@ export function TicketModal({
                       </p>
                     </div>
                     <div className="text-right">
-                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Saldo</p>
+                      <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                        Saldo
+                      </p>
                       <p
                         className={cn(
                           'text-sm font-bold',
@@ -161,16 +176,20 @@ export function TicketModal({
                         ? `Contado · ${ticket.payments.length === 1 ? '1 pago registrado' : `${ticket.payments.length} pagos registrados`}`
                         : `${ticket.payments.length} de ${config.installmentsCount} cuotas`}
                     </span>
-                    {installment?.nextDueDate && ticket.status === 'IN_PROGRESS' && (
-                      <span className={installment.isOverdue ? 'font-semibold text-rose-600' : ''}>
-                        Próximo vencimiento {formatDate(installment.nextDueDate)}
-                      </span>
-                    )}
+                    {installment?.nextDueDate &&
+                      !isLocked &&
+                      ticket.status !== 'PAID_FULL' &&
+                      ticket.status !== 'WINNER_EXEMPT' && (
+                        <span className={installment.isOverdue ? 'font-semibold text-rose-600' : ''}>
+                          Próximo vencimiento {formatDate(installment.nextDueDate)}
+                        </span>
+                      )}
                   </div>
                   {installment && installment.isOverdue && (
                     <div className="mt-3 flex items-center gap-2 rounded-lg bg-rose-50 px-3 py-2 text-[11px] font-medium text-rose-700">
                       <AlertTriangle className="h-3.5 w-3.5" />
-                      {installment.overdueCount} cuota(s) vencida(s) por {formatARS(installment.overdueAmount)}.
+                      {installment.overdueCount} cuota(s) vencida(s) por{' '}
+                      {formatARS(installment.overdueAmount)}.
                     </div>
                   )}
 
@@ -183,8 +202,8 @@ export function TicketModal({
                         >
                           <span className="flex items-center gap-1.5">
                             <Receipt className="h-3 w-3 text-slate-400" />
-                            {ticket.paymentPlan === 'CASH' ? 'Pago' : `Cuota ${payment.installmentNumber}`} ·{' '}
-                            {PAYMENT_METHOD_LABELS[payment.method]}
+                            {ticket.paymentPlan === 'CASH' ? 'Pago' : `Cuota ${payment.installmentNumber}`}{' '}
+                            · {PAYMENT_METHOD_LABELS[payment.method]}
                             {payment.notes ? ` · ${payment.notes}` : ''}
                           </span>
                           <span className="tabular-nums">
@@ -196,40 +215,68 @@ export function TicketModal({
                   )}
                 </div>
 
-                {(ticket.status === 'IN_PROGRESS' || ticket.status === 'RESERVED') && !isLocked && (
+                {(ticket.status === 'IN_PROGRESS' || ticket.status === 'RESERVED') && (
                   <>
                     <PaymentForm ticketNumber={ticket.ticketNumber} remaining={remaining} />
-                    <CashBonusPaymentForm
-                      ticketNumber={ticket.ticketNumber}
-                      remaining={remaining}
-                      existing={ticket.cashBonusSelection}
-                    />
+                    <CashPaymentForm ticketNumber={ticket.ticketNumber} remaining={remaining} />
                   </>
                 )}
 
-                {isLocked && (
-                  <Alert tone="danger" title="Boleta caída por mora">
-                    No se juega en la quiniela. Al liberarla, el dinero ya cobrado ({formatARS(ticket.totalPaid)})
-                    pasa a Ingresos Extraordinarios por Mora y los números vuelven a estar disponibles.
-                    <div className="mt-3">
-                      <Button variant="danger" size="sm" onClick={() => setConfirm('release')}>
+                {isSuspended && (
+                  <Alert tone="warning" title="Boleta suspendida por mora">
+                    Está excluida de los cálculos de agencia hasta que la reactives.{' '}
+                    {ticket.totalPaid > 0
+                      ? `Si la das de baja, se retienen ${formatARS(ticket.totalPaid)} como ingreso extraordinario por mora y los números vuelven a estar disponibles.`
+                      : 'Si la das de baja, los números vuelven a estar disponibles.'}
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button variant="primary" size="sm" onClick={() => setConfirm('reactivate')}>
                         <RotateCcw className="h-3.5 w-3.5" />
-                        Liberar para reventa
+                        Reactivar boleta
+                      </Button>
+                      <Button variant="danger" size="sm" onClick={() => setConfirm('cancel')}>
+                        <TicketX className="h-3.5 w-3.5" />
+                        Dar de baja
                       </Button>
                     </div>
                   </Alert>
                 )}
 
-                {ticket.status === 'PAID_FULL' && (
+                {isDefaulted && (
+                  <Alert tone="danger" title="Boleta dada de baja por mora">
+                    No participa de ningún premio ni de la cobertura de agencia. Podés reactivarla o
+                    liberar definitivamente sus números.
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button variant="primary" size="sm" onClick={() => setConfirm('reactivate')}>
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Reactivar boleta
+                      </Button>
+                      <Button variant="danger" size="sm" onClick={() => setConfirm('cancel')}>
+                        <TicketX className="h-3.5 w-3.5" />
+                        Dar de baja y liberar números
+                      </Button>
+                    </div>
+                  </Alert>
+                )}
+
+                {ticket.status === 'WINNER_EXEMPT' && (
+                  <Alert tone="success" title="Ganadora bonificada">
+                    Sus cuotas restantes quedaron exentas y sigue participando de los premios según
+                    su condición de pago.
+                  </Alert>
+                )}
+
+                {(ticket.status === 'PAID_FULL' || ticket.status === 'WINNER_EXEMPT') && (
                   <div className="rounded-2xl bg-emerald-50/60 p-4 ring-1 ring-inset ring-emerald-200">
                     <div className="flex items-start gap-2.5">
                       <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-emerald-900">
-                          Paga al 100% — entra en la cobertura
+                          Pago total — participa según la condición de cada premio
                         </p>
                         <p className="mt-0.5 text-xs text-emerald-800/80">
-                          Sus {ticket.assignedNumbers.length} números se suman a la jugada de la agencia.
+                          Sus {ticket.assignedNumbers.length} números se incluyen en la jugada de los
+                          premios con condición Todos, Cuota al día, Pago total y, si corresponde,
+                          Bono Contado.
                         </p>
                       </div>
                     </div>
@@ -238,64 +285,25 @@ export function TicketModal({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-900/70">
                           <Sparkles className="h-3.5 w-3.5" />
-                          Bono Contado
+                          Premios con condición Bono Contado
                         </p>
                         {ticket.isEligibleForCashBonus ? (
-                          <Badge className="bg-emerald-100 text-emerald-800 ring-emerald-200">Elegible</Badge>
+                          <Badge className="bg-emerald-100 text-emerald-800 ring-emerald-200">
+                            Elegible
+                          </Badge>
                         ) : (
-                          <Badge className="bg-slate-100 text-slate-600 ring-slate-200">No elegible</Badge>
+                          <Badge className="bg-slate-100 text-slate-600 ring-slate-200">
+                            No elegible
+                          </Badge>
                         )}
                       </div>
-
-                      {ticket.cashBonusSelection ? (
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                          <NumberChip label="Vespertina" value={ticket.cashBonusSelection.stage1Number2Digits} />
-                          <NumberChip label="Nocturna" value={ticket.cashBonusSelection.stage2Number4Digits} />
-                          {ticket.isEligibleForCashBonus && (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              className="ml-auto text-emerald-800"
-                              onClick={() => setEditingBonus((value) => !value)}
-                            >
-                              Editar
-                            </Button>
-                          )}
-                        </div>
-                      ) : ticket.isEligibleForCashBonus ? (
-                        <>
-                          <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-800">
-                            Falta cargar los números del Bono Auto para poder jugarlo.
-                          </p>
-                          {!editingBonus && (
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="mt-2"
-                              onClick={() => setEditingBonus(true)}
-                            >
-                              Cargar números del Bono Auto
-                            </Button>
-                          )}
-                        </>
-                      ) : (
-                        <p className="mt-2 text-[11px] text-emerald-800/70">
-                          {ticket.paymentPlan !== 'CASH'
-                            ? 'El Bono Contado aplica solo a pagos de contado.'
-                            : 'El pago se registró después de la fecha límite del Bono Contado.'}
-                        </p>
-                      )}
-
-                      {editingBonus && ticket.isEligibleForCashBonus && (
-                        <BonusSelectionForm
-                          initial={ticket.cashBonusSelection}
-                          onCancel={() => setEditingBonus(false)}
-                          onSubmit={async (selection) => {
-                            await setCashBonusSelection(ticket.ticketNumber, selection)
-                            setEditingBonus(false)
-                          }}
-                        />
-                      )}
+                      <p className="mt-2 text-[11px] leading-relaxed text-emerald-800/80">
+                        {ticket.isEligibleForCashBonus
+                          ? 'Habilitada por pago contado en efectivo dentro del plazo. Entra en los premios con condición Bono Contado.'
+                          : `No aplica: solo alcanza a boletas pagas en efectivo antes del ${formatDate(
+                              config.cashPaymentDeadline,
+                            )}.`}
+                      </p>
                     </div>
                   </div>
                 )}
@@ -306,7 +314,7 @@ export function TicketModal({
               <Alert tone="warning" title="Boleta devuelta por el vendedor">
                 Números retenidos y listos para reventa. Vendela a un nuevo comprador o liberala.
                 <div className="mt-3">
-                  <Button variant="amber" size="sm" onClick={() => setConfirm('release')}>
+                  <Button variant="amber" size="sm" onClick={() => setConfirm('cancel')}>
                     <RotateCcw className="h-3.5 w-3.5" />
                     Liberar devolución
                   </Button>
@@ -314,15 +322,20 @@ export function TicketModal({
               </Alert>
             )}
 
-            {sold && !isLocked && (
+            {isActiveSold && (
               <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
-                <Button variant="secondary" size="sm" onClick={() => setConfirm('return')}>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Devolver / liberar
+                <Button variant="amber" size="sm" onClick={() => setConfirm('suspend')}>
+                  <AlertTriangle className="h-3.5 w-3.5" />
+                  Suspender boleta
                 </Button>
-                <Button variant="ghost" size="sm" className="text-rose-600" onClick={() => setConfirm('default')}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="text-rose-600"
+                  onClick={() => setConfirm('cancel')}
+                >
                   <TicketX className="h-3.5 w-3.5" />
-                  Marcar caída
+                  Dar de baja
                 </Button>
               </div>
             )}
@@ -330,23 +343,34 @@ export function TicketModal({
 
           <div className="space-y-4">
             <div className="rounded-2xl bg-slate-50 p-4 ring-1 ring-inset ring-slate-100">
-              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">Resumen</p>
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                Resumen
+              </p>
               <dl className="mt-2.5 space-y-2 text-xs">
                 <SummaryRow label="Números" value={ticket.assignedNumbers.join(' · ')} mono />
                 <SummaryRow label="Precio" value={formatARS(config.ticketPrice)} />
                 <SummaryRow label="Cobrado" value={formatARS(ticket.totalPaid)} />
                 <SummaryRow label="Saldo" value={remaining > 0 ? formatARS(remaining) : '—'} />
                 <SummaryRow label="Vendedor" value={seller?.name ?? 'Secretaría'} />
-                {installment?.nextDueDate && ticket.status === 'IN_PROGRESS' && (
-                  <SummaryRow
-                    label="Próx. cuota"
-                    value={`${formatDate(installment.nextDueDate)}${
-                      installment.isOverdue ? ' (vencida)' : ''
-                    }`}
-                  />
-                )}
+                {installment?.nextDueDate &&
+                  !isLocked &&
+                  ticket.status !== 'PAID_FULL' &&
+                  ticket.status !== 'WINNER_EXEMPT' && (
+                    <SummaryRow
+                      label="Próx. cuota"
+                      value={`${formatDate(installment.nextDueDate)}${
+                        installment.isOverdue ? ' (vencida)' : ''
+                      }`}
+                    />
+                  )}
               </dl>
-              {ticket.status === 'PAID_FULL' && (
+              {isLocked && (
+                <div className="mt-3 flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-rose-700 ring-1 ring-inset ring-rose-200">
+                  <AlertTriangle className="h-4 w-4" />
+                  Excluida de la cobertura de agencia
+                </div>
+              )}
+              {!isLocked && ticket.status === 'PAID_FULL' && (
                 <div className="mt-3 flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-200">
                   <ShieldCheck className="h-4 w-4" />
                   Incluida en cobertura
@@ -358,7 +382,9 @@ export function TicketModal({
               <div className="flex items-center gap-2">
                 <History className="h-4 w-4 text-slate-400" />
                 <p className="text-xs font-semibold text-slate-800">Historial de auditoría</p>
-                <span className="ml-auto text-[10px] text-slate-400">{ticket.historyLog.length} eventos</span>
+                <span className="ml-auto text-[10px] text-slate-400">
+                  {ticket.historyLog.length} eventos
+                </span>
               </div>
               <div className="scroll-thin mt-3 max-h-80 space-y-3 overflow-y-auto pr-1">
                 {[...ticket.historyLog].reverse().map((item) => (
@@ -370,18 +396,22 @@ export function TicketModal({
                           ? 'bg-emerald-500'
                           : item.type === 'PAYMENT' || item.type === 'CASH_BONUS'
                             ? 'bg-sky-500'
-                            : item.type === 'DEFAULTED'
+                            : item.type === 'DEFAULTED' || item.type === 'CANCELLED'
                               ? 'bg-rose-500'
-                              : item.type === 'RETURNED' || item.type === 'RELEASED'
+                              : item.type === 'SUSPENDED' || item.type === 'REACTIVATED'
                                 ? 'bg-orange-500'
-                                : 'bg-slate-300',
+                                : item.type === 'RETURNED' || item.type === 'RELEASED'
+                                  ? 'bg-orange-500'
+                                  : 'bg-slate-300',
                       )}
                     />
                     <span className="absolute left-[3px] top-3 h-full w-px bg-slate-100" />
                     <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
                       {HISTORY_TYPE_LABELS[item.type] ?? item.type} · {formatDateTime(item.date)}
                     </p>
-                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">{item.message}</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600">
+                      {item.message}
+                    </p>
                   </div>
                 ))}
                 {ticket.historyLog.length === 0 && (
@@ -394,45 +424,60 @@ export function TicketModal({
       </Modal>
 
       <ConfirmDialog
-        open={confirm === 'return'}
+        open={confirm === 'suspend'}
         onClose={() => setConfirm(null)}
-        title="Devolver y liberar boleta"
-        description={`Se desvincula al comprador y al vendedor. Los números vuelven a estar disponibles.${
-          ticket.totalPaid > 0
-            ? ` El importe cobrado (${formatARS(ticket.totalPaid)}) se retiene como ingreso por devolución.`
-            : ''
-        }`}
-        confirmLabel="Devolver boleta"
+        title="Suspender boleta"
+        description={`La boleta ${ticketLabel(
+          ticket.ticketNumber,
+          config,
+        )} quedará suspendida y excluida de los cálculos de agencia. Podés reactivarla más adelante o darla de baja.`}
+        confirmLabel="Suspender"
         tone="amber"
         onConfirm={async () => {
-          await returnTicket(ticket.ticketNumber)
+          await suspendTicket(ticket.ticketNumber)
         }}
       />
 
       <ConfirmDialog
-        open={confirm === 'default'}
+        open={confirm === 'reactivate'}
         onClose={() => setConfirm(null)}
-        title="Marcar boleta caída"
-        description={`La boleta deja de jugar en la cobertura. Queda en estado "${TICKET_STATUS_LABELS.DEFAULTED}" hasta que decidas liberar sus números.`}
-        confirmLabel="Marcar caída"
+        title="Reactivar boleta"
+        description={`La boleta ${ticketLabel(
+          ticket.ticketNumber,
+          config,
+        )} vuelve a estar activa y participará según el estado de sus cuotas y la condición de cada premio.`}
+        confirmLabel="Reactivar"
+        tone="primary"
         onConfirm={async () => {
-          await markDefaulted(ticket.ticketNumber)
+          await reactivateTicket(ticket.ticketNumber)
         }}
       />
 
       <ConfirmDialog
-        open={confirm === 'release'}
+        open={confirm === 'cancel'}
         onClose={() => setConfirm(null)}
-        title="Liberar números para reventa"
-        description={`Los números ${ticket.assignedNumbers.join(' y ')} vuelven a estar disponibles. El dinero ya cobrado se consolida como Ingresos Extraordinarios por Mora.`}
-        confirmLabel="Liberar boleta"
-        tone="amber"
+        title={
+          ticket.status === 'RETURNED' && !ticket.buyer
+            ? 'Liberar devolución'
+            : 'Dar de baja la boleta'
+        }
+        description={
+          ticket.status === 'RETURNED' && !ticket.buyer
+            ? 'Los números vuelven a estar disponibles para reventa.'
+            : `Se desvinculan comprador y vendedor y los números ${
+                ticket.assignedNumbers.join(' y ')
+              } vuelven a estar disponibles.${
+                ticket.totalPaid > 0
+                  ? ` El importe cobrado (${formatARS(
+                      ticket.totalPaid,
+                    )}) se retiene como ingreso extraordinario.`
+                  : ''
+              }`
+        }
+        confirmLabel={ticket.status === 'RETURNED' && !ticket.buyer ? 'Liberar' : 'Dar de baja'}
+        tone={ticket.status === 'RETURNED' && !ticket.buyer ? 'amber' : 'danger'}
         onConfirm={async () => {
-          if (ticket.status === 'DEFAULTED') {
-            await releaseDefaulted(ticket.ticketNumber)
-          } else {
-            await returnTicket(ticket.ticketNumber)
-          }
+          await cancelTicket(ticket.ticketNumber)
         }}
       />
     </>
@@ -447,15 +492,6 @@ function SummaryRow({ label, value, mono }: { label: string; value: string; mono
         {value}
       </dd>
     </div>
-  )
-}
-
-function NumberChip({ label, value }: { label: string; value: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 ring-1 ring-inset ring-emerald-200">
-      <span className="text-[9px] font-semibold uppercase tracking-wide text-emerald-700/60">{label}</span>
-      <span className="font-mono text-sm font-bold text-emerald-900">{value}</span>
-    </span>
   )
 }
 
@@ -492,12 +528,12 @@ function SellForm({
         method,
         collectNow,
       })
-      if (plan === 'CASH') {
+      if (plan === 'CASH' && method === 'CASH') {
         const eligible = new Date() <= new Date(config.cashPaymentDeadline)
         notify(
           eligible
-            ? 'Pago contado dentro de plazo: habilitá el Bono Auto cargando sus números.'
-            : 'Pago contado registrado fuera de la fecha límite del Bono Contado.',
+            ? 'Pago contado dentro de plazo: habilitada para premios con condición Bono Contado.'
+            : 'Pago contado registrado fuera de la fecha límite de Bono Contado.',
           eligible ? 'success' : 'info',
         )
       }
@@ -524,16 +560,32 @@ function SellForm({
 
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <Field label="Nombre y apellido" className="sm:col-span-2">
-          <Input value={name} onChange={(event) => setName(event.target.value)} placeholder="Ej. María González" />
+          <Input
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Ej. María González"
+          />
         </Field>
         <Field label="Teléfono">
-          <Input value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="3884 400000" />
+          <Input
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="3884 400000"
+          />
         </Field>
         <Field label="DNI (opcional)">
-          <Input value={dni} onChange={(event) => setDni(event.target.value)} placeholder="30.123.456" />
+          <Input
+            value={dni}
+            onChange={(event) => setDni(event.target.value)}
+            placeholder="30.123.456"
+          />
         </Field>
         <Field label="Domicilio (opcional)" className="sm:col-span-2">
-          <Input value={address} onChange={(event) => setAddress(event.target.value)} placeholder="Calle y número" />
+          <Input
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            placeholder="Calle y número"
+          />
         </Field>
         <Field label="Vendedor">
           <Select value={sellerId} onChange={(event) => setSellerId(event.target.value)}>
@@ -581,12 +633,17 @@ function SellForm({
         </div>
       ) : (
         <div className="mt-3 rounded-xl bg-white px-3.5 py-2.5 text-[11px] leading-relaxed text-slate-500 ring-1 ring-inset ring-slate-200">
-          Se registra el pago total de {formatARS(config.ticketPrice)}. Si estás dentro del plazo
-          ({formatDate(config.cashPaymentDeadline)}), la boleta accede al Bono Contado.
+          Se registra el pago total de {formatARS(config.ticketPrice)}. Si es en efectivo y estás
+          dentro del plazo ({formatDate(config.cashPaymentDeadline)}), la boleta accede a premios con
+          condición Bono Contado.
         </div>
       )}
 
-      {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
+      {error && (
+        <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          {error}
+        </p>
+      )}
 
       <div className="mt-3 flex justify-end">
         <Button onClick={submit} disabled={busy} size="md">
@@ -653,10 +710,18 @@ function PaymentForm({ ticketNumber, remaining }: { ticketNumber: number; remain
           />
         </Field>
       </div>
-      {error && <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
+      {error && (
+        <p className="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          {error}
+        </p>
+      )}
       <div className="mt-3 flex flex-wrap justify-between gap-2">
         <div className="flex gap-2">
-          <Button variant="secondary" size="sm" onClick={() => setAmount(String(config.installmentValue))}>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => setAmount(String(config.installmentValue))}
+          >
             Cuota {formatARS(config.installmentValue)}
           </Button>
           <Button variant="secondary" size="sm" onClick={() => setAmount(String(remaining))}>
@@ -672,40 +737,30 @@ function PaymentForm({ ticketNumber, remaining }: { ticketNumber: number; remain
   )
 }
 
-function CashBonusPaymentForm({
+function CashPaymentForm({
   ticketNumber,
   remaining,
-  existing,
 }: {
   ticketNumber: number
   remaining: number
-  existing: CashBonusSelection | null
 }) {
   const config = useAppStore((state) => state.config)!
   const completeCashPayment = useAppStore((state) => state.completeCashPayment)
   const notify = useAppStore((state) => state.notify)
   const [open, setOpen] = useState(false)
-  const [selection, setSelection] = useState<CashBonusSelection>(
-    existing ?? { stage1Number2Digits: '', stage2Number4Digits: '' },
-  )
   const [method, setMethod] = useState<PaymentMethod>('CASH')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const bonus = config.cashBonusConfig
 
   const submit = async () => {
     setBusy(true)
     setError(null)
     try {
-      const result = await completeCashPayment(
-        ticketNumber,
-        bonus?.enabled ? selection : null,
-        method,
-      )
+      const result = await completeCashPayment(ticketNumber, method)
       notify(
         result.eligible
-          ? 'Pago contado completo: la boleta accede al Bono Auto.'
-          : 'Saldo cobrado. El pago quedó fuera del plazo del Bono Contado.',
+          ? 'Pago contado completo: la boleta accede a premios con condición Bono Contado.'
+          : 'Saldo cobrado. El pago no cumple la condición de Bono Contado (efectivo dentro del plazo).',
         result.eligible ? 'success' : 'info',
       )
       setOpen(false)
@@ -729,10 +784,11 @@ function CashBonusPaymentForm({
           </span>
           <span>
             <span className="block text-xs font-semibold text-slate-800">
-              Cobrar saldo y cargar Bono Contado
+              Cobrar saldo total (contado)
             </span>
             <span className="block text-[11px] text-slate-500">
-              Completa {formatARS(remaining)} y habilita la jugada Vespertina + Nocturna.
+              Completa {formatARS(remaining)} y, si es en efectivo dentro del plazo, habilita Bono
+              Contado.
             </span>
           </span>
         </span>
@@ -745,9 +801,7 @@ function CashBonusPaymentForm({
     <div className="rounded-2xl border border-pitch-200 bg-white p-4">
       <div className="flex items-center gap-2">
         <Sparkles className="h-4 w-4 text-pitch-600" />
-        <p className="text-xs font-semibold text-slate-800">
-          Completar pago contado y Bono Auto
-        </p>
+        <p className="text-xs font-semibold text-slate-800">Completar pago total contado</p>
         <button
           type="button"
           onClick={() => setOpen(false)}
@@ -757,49 +811,10 @@ function CashBonusPaymentForm({
         </button>
       </div>
       <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
-        Se cobran {formatARS(remaining)} y, si estás dentro del plazo, se cargan los números del
-        bono: {bonus?.stage1Digits ?? 2} cifras para la Vespertina y {bonus?.stage2Digits ?? 4} para
-        la Nocturna.
+        Se cobran {formatARS(remaining)} y la boleta pasa a paga al 100%. Accede a premios con
+        condición Bono Contado solo si el medio es efectivo y la fecha no supera el{' '}
+        {formatDate(config.cashPaymentDeadline)}.
       </p>
-
-      {bonus?.enabled ? (
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <Field label={`Número ${bonus.stage1Digits} cifras (Vespertina)`}>
-            <Input
-              inputMode="numeric"
-              maxLength={bonus.stage1Digits}
-              value={selection.stage1Number2Digits}
-              onChange={(event) =>
-                setSelection((current) => ({
-                  ...current,
-                  stage1Number2Digits: event.target.value.replace(/\D/g, '').slice(0, bonus.stage1Digits),
-                }))
-              }
-              placeholder={'0'.repeat(Math.max(1, bonus.stage1Digits - 1)) + '7'}
-              className="font-mono text-lg tracking-[0.25em]"
-            />
-          </Field>
-          <Field label={`Número ${bonus.stage2Digits} cifras (Nocturna)`}>
-            <Input
-              inputMode="numeric"
-              maxLength={bonus.stage2Digits}
-              value={selection.stage2Number4Digits}
-              onChange={(event) =>
-                setSelection((current) => ({
-                  ...current,
-                  stage2Number4Digits: event.target.value.replace(/\D/g, '').slice(0, bonus.stage2Digits),
-                }))
-              }
-              placeholder={'0'.repeat(Math.max(1, bonus.stage2Digits - 1)) + '8'}
-              className="font-mono text-lg tracking-[0.25em]"
-            />
-          </Field>
-        </div>
-      ) : (
-        <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500">
-          El Bono Contado está deshabilitado en la configuración.
-        </p>
-      )}
 
       <div className="mt-3 flex flex-wrap items-end justify-between gap-2">
         <Field label="Medio de pago" className="w-40">
@@ -816,82 +831,11 @@ function CashBonusPaymentForm({
           Confirmar pago total
         </Button>
       </div>
-      {error && <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{error}</p>}
-    </div>
-  )
-}
-
-function BonusSelectionForm({
-  initial,
-  onSubmit,
-  onCancel,
-}: {
-  initial: CashBonusSelection | null
-  onSubmit: (selection: CashBonusSelection) => Promise<void>
-  onCancel: () => void
-}) {
-  const config = useAppStore((state) => state.config)!
-  const bonus = config.cashBonusConfig!
-  const [selection, setSelection] = useState<CashBonusSelection>(
-    initial ?? { stage1Number2Digits: '', stage2Number4Digits: '' },
-  )
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const submit = async () => {
-    setBusy(true)
-    setError(null)
-    try {
-      await onSubmit(selection)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'No se pudieron guardar los números.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="mt-3 rounded-xl bg-white p-3 ring-1 ring-inset ring-slate-200">
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Vespertina">
-          <Input
-            inputMode="numeric"
-            maxLength={bonus.stage1Digits}
-            value={selection.stage1Number2Digits}
-            onChange={(event) =>
-              setSelection((current) => ({
-                ...current,
-                stage1Number2Digits: event.target.value.replace(/\D/g, '').slice(0, bonus.stage1Digits),
-              }))
-            }
-            className="font-mono tracking-widest"
-          />
-        </Field>
-        <Field label="Nocturna">
-          <Input
-            inputMode="numeric"
-            maxLength={bonus.stage2Digits}
-            value={selection.stage2Number4Digits}
-            onChange={(event) =>
-              setSelection((current) => ({
-                ...current,
-                stage2Number4Digits: event.target.value.replace(/\D/g, '').slice(0, bonus.stage2Digits),
-              }))
-            }
-            className="font-mono tracking-widest"
-          />
-        </Field>
-      </div>
-      {error && <p className="mt-2 text-[11px] font-medium text-rose-600">{error}</p>}
-      <div className="mt-2 flex justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onCancel}>
-          Cancelar
-        </Button>
-        <Button size="sm" onClick={submit} disabled={busy}>
-          {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-          Guardar
-        </Button>
-      </div>
+      {error && (
+        <p className="mt-2 rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">
+          {error}
+        </p>
+      )}
     </div>
   )
 }

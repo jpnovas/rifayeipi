@@ -11,6 +11,7 @@ dist-ssr/
 # Variables de entorno (nunca subir credenciales de Firebase)
 .env
 .env.*
+Rifa.env
 !.env.example
 
 # Logs

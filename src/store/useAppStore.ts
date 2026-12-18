@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import type {
   Buyer,
-  CashBonusSelection,
   ExtraordinaryIncomeEntry,
   Payment,
   PaymentMethod,
@@ -16,8 +15,7 @@ import type {
 import { nowISO, uid } from '../domain/ids'
 import { createDemoSnapshot, createEmptySnapshot, makeConfig } from '../domain/demoData'
 import { buildInventory, isTicketPersisted } from '../domain/inventory'
-import { isTicketOverdue, validateCashBonusSelection } from '../domain/validation'
-import { getInstallmentStatus } from '../domain/validation'
+import { getInstallmentStatus, isTicketOverdue } from '../domain/validation'
 import { TICKET_STATUS_LABELS } from '../domain/labels'
 import {
   createDataPort,
@@ -75,13 +73,15 @@ interface AppState {
   ) => Promise<void>
   completeCashPayment: (
     ticketNumber: number,
-    selection: CashBonusSelection | null,
     method: PaymentMethod,
   ) => Promise<{ eligible: boolean }>
-  setCashBonusSelection: (ticketNumber: number, selection: CashBonusSelection) => Promise<void>
   returnTicket: (ticketNumber: number) => Promise<void>
   markDefaulted: (ticketNumber: number, note?: string) => Promise<void>
   releaseDefaulted: (ticketNumber: number) => Promise<void>
+  suspendTicket: (ticketNumber: number, note?: string) => Promise<void>
+  reactivateTicket: (ticketNumber: number) => Promise<void>
+  /** Dar de baja definitiva: libera números y retiene lo cobrado como ingreso extraordinario. */
+  cancelTicket: (ticketNumber: number) => Promise<void>
   runOverdueCutoff: () => Promise<{ count: number; amount: number }>
   releaseAllDefaulted: () => Promise<{ count: number; amount: number }>
   releaseReturnedTickets: () => Promise<number>
@@ -503,6 +503,7 @@ export const useAppStore = create<AppState>((set, get) => {
         addPayment(config.ticketPrice, 'Pago contado al momento de la venta')
         updated.status = 'PAID_FULL'
         updated.isEligibleForCashBonus =
+          input.method === 'CASH' &&
           now.getTime() <= new Date(config.cashPaymentDeadline).getTime()
       } else if (input.collectNow) {
         addPayment(Math.min(config.installmentValue, config.ticketPrice), 'Primera cuota')
@@ -517,8 +518,13 @@ export const useAppStore = create<AppState>((set, get) => {
       )
       if (updated.status === 'PAID_FULL') {
         updated.historyLog.push(
-          event('PAID_FULL', 'Boleta paga en su totalidad. Entra en el cálculo de cobertura.'),
+          event('PAID_FULL', 'Boleta paga en su totalidad: cumple la condición de pago total.'),
         )
+        if (updated.isEligibleForCashBonus) {
+          updated.historyLog.push(
+            event('CASH_BONUS', 'Habilitada para premios con condición Bono Contado (pago contado en plazo).'),
+          )
+        }
       }
       replaceTicket(updated)
       await saveTickets([updated])
@@ -559,12 +565,14 @@ export const useAppStore = create<AppState>((set, get) => {
       )
       if (updated.totalPaid >= config.ticketPrice - 0.01) {
         updated.status = 'PAID_FULL'
-        if (updated.paymentPlan === 'CASH') {
-          updated.isEligibleForCashBonus =
-            new Date(entry.date).getTime() <= new Date(config.cashPaymentDeadline).getTime()
+        if (
+          method === 'CASH' &&
+          new Date(entry.date).getTime() <= new Date(config.cashPaymentDeadline).getTime()
+        ) {
+          updated.isEligibleForCashBonus = true
         }
         updated.historyLog.push(
-          event('PAID_FULL', 'Boleta completa: entra en el cálculo de cobertura.'),
+          event('PAID_FULL', 'Boleta completa: cumple la condición de pago total.'),
         )
       }
       replaceTicket(updated)
@@ -575,15 +583,14 @@ export const useAppStore = create<AppState>((set, get) => {
       )
     },
 
-    completeCashPayment: async (ticketNumber, selection, method) => {
+    completeCashPayment: async (ticketNumber, method) => {
       const config = requireConfig()
       const current = getTicket(ticketNumber)
-      if (current.totalPaid >= config.ticketPrice - 0.01) {
-        throw new Error('La boleta ya está paga. Usá "Editar Bono Contado" si necesitás corregir números.')
+      if (!['IN_PROGRESS', 'RESERVED'].includes(current.status)) {
+        throw new Error('Solo se puede completar el pago de boletas activas o reservadas.')
       }
-      if (config.cashBonusConfig?.enabled) {
-        const validation = validateCashBonusSelection(config, selection)
-        if (validation) throw new Error(validation)
+      if (current.totalPaid >= config.ticketPrice - 0.01) {
+        throw new Error('La boleta ya está paga en su totalidad.')
       }
       const updated = cloneTicket(current)
       const remaining = Math.max(0, config.ticketPrice - updated.totalPaid)
@@ -591,57 +598,33 @@ export const useAppStore = create<AppState>((set, get) => {
         updated.payments.length + 1,
         remaining,
         method,
-        'Pago contado / saldo final',
+        'Pago total contado / saldo final',
       )
       updated.payments.push(entry)
       updated.totalPaid = config.ticketPrice
       updated.paymentPlan = 'CASH'
       updated.status = 'PAID_FULL'
       updated.isEligibleForCashBonus =
+        method === 'CASH' &&
         new Date(entry.date).getTime() <= new Date(config.cashPaymentDeadline).getTime()
-      updated.cashBonusSelection =
-        config.cashBonusConfig?.enabled && selection
-          ? { ...selection }
-          : updated.cashBonusSelection
+      updated.soldAt = updated.soldAt ?? entry.date
       updated.historyLog.push(
         event('PAYMENT', `Pago contado: $${remaining.toLocaleString('es-AR')} (${method}).`),
       )
-      updated.historyLog.push(event('PAID_FULL', 'Boleta paga en su totalidad. Entra en cobertura.'))
-      if (updated.isEligibleForCashBonus && updated.cashBonusSelection) {
+      updated.historyLog.push(
+        event('PAID_FULL', 'Boleta paga en su totalidad: cumple la condición de pago total.'),
+      )
+      if (updated.isEligibleForCashBonus) {
         updated.historyLog.push(
           event(
             'CASH_BONUS',
-            `Bono Contado cargado: ${updated.cashBonusSelection.stage1Number2Digits} (Vespertina) / ${updated.cashBonusSelection.stage2Number4Digits} (Nocturna).`,
+            'Habilitada para premios con condición Bono Contado (pago contado en plazo).',
           ),
         )
       }
       replaceTicket(updated)
       await saveTickets([updated])
       return { eligible: updated.isEligibleForCashBonus }
-    },
-
-    setCashBonusSelection: async (ticketNumber, selection) => {
-      const config = requireConfig()
-      const validation = validateCashBonusSelection(config, selection)
-      if (validation) throw new Error(validation)
-      const current = getTicket(ticketNumber)
-      if (current.status !== 'PAID_FULL') {
-        throw new Error('Solo las boletas pagas al 100% pueden jugar el Bono Contado.')
-      }
-      if (!current.isEligibleForCashBonus) {
-        throw new Error('La boleta no es elegible al Bono Contado (pago fuera de plazo o en cuotas).')
-      }
-      const updated = cloneTicket(current)
-      updated.cashBonusSelection = { ...selection }
-      updated.historyLog.push(
-        event(
-          'CASH_BONUS',
-          `Números del Bono Contado actualizados: ${selection.stage1Number2Digits} / ${selection.stage2Number4Digits}.`,
-        ),
-      )
-      replaceTicket(updated)
-      await saveTickets([updated])
-      notify('Bono Contado actualizado.', 'success')
     },
 
     returnTicket: async (ticketNumber) => {
@@ -734,6 +717,92 @@ export const useAppStore = create<AppState>((set, get) => {
       notify('Boleta caída liberada; números disponibles otra vez.', 'success')
     },
 
+    suspendTicket: async (ticketNumber, note) => {
+      const current = getTicket(ticketNumber)
+      if (current.status === 'SUSPENDED') throw new Error('La boleta ya está suspendida.')
+      if (current.status === 'AVAILABLE' || current.status === 'RETURNED') {
+        throw new Error('La boleta no está activa para suspender.')
+      }
+      if (current.status === 'DEFAULTED') {
+        throw new Error('La boleta ya está dada de baja por mora.')
+      }
+      const updated = cloneTicket(current)
+      updated.status = 'SUSPENDED'
+      updated.historyLog.push(
+        event(
+          'SUSPENDED',
+          note?.trim() ||
+            'Boleta suspendida por cuotas vencidas. Excluida de los cálculos de agencia hasta reactivarla.',
+        ),
+      )
+      replaceTicket(updated)
+      await saveTickets([updated])
+      notify('Boleta suspendida: queda excluida de los cálculos hasta reactivarla.', 'success')
+    },
+
+    reactivateTicket: async (ticketNumber) => {
+      const config = requireConfig()
+      const current = getTicket(ticketNumber)
+      if (current.status !== 'SUSPENDED' && current.status !== 'DEFAULTED') {
+        throw new Error('Solo se pueden reactivar boletas suspendidas o caídas.')
+      }
+      if (!current.buyer) throw new Error('La boleta no tiene comprador asignado.')
+      const updated = cloneTicket(current)
+      updated.status =
+        current.totalPaid >= config.ticketPrice - 0.01 ? 'PAID_FULL' : 'IN_PROGRESS'
+      updated.historyLog.push(
+        event('REACTIVATED', 'Boleta reactivada: vuelve a participar según el estado de sus cuotas.'),
+      )
+      replaceTicket(updated)
+      await saveTickets([updated])
+      notify('Boleta reactivada correctamente.', 'success')
+    },
+
+    cancelTicket: async (ticketNumber) => {
+      const current = getTicket(ticketNumber)
+      if (current.status === 'AVAILABLE') throw new Error('La boleta ya está disponible.')
+      const paid = current.totalPaid
+      const buyerName = current.buyer?.fullName ?? 'Sin comprador'
+      const isMora = ['IN_PROGRESS', 'RESERVED', 'SUSPENDED', 'DEFAULTED'].includes(current.status)
+      if (paid > 0) {
+        addLedgerEntry({
+          id: uid('mora'),
+          ticketNumber,
+          buyerName,
+          amount: paid,
+          date: nowISO(),
+          reason: isMora ? 'DEFAULT' : 'RETURN',
+          note: `Baja de boleta (${TICKET_STATUS_LABELS[current.status]}). Importe retenido como ingreso extraordinario.`,
+        })
+      }
+      const updated = cloneTicket(current)
+      updated.status = 'AVAILABLE'
+      updated.buyer = null
+      updated.sharedBuyer = null
+      updated.sellerId = null
+      updated.paymentPlan = null
+      updated.cashBonusSelection = null
+      updated.isEligibleForCashBonus = false
+      updated.payments = []
+      updated.totalPaid = 0
+      updated.soldAt = undefined
+      updated.winnerMonthlyExempt = false
+      updated.historyLog.push(
+        event(
+          'CANCELLED',
+          `Baja de boleta de ${buyerName}. Números liberados para reventa.${
+            paid > 0
+              ? ` Se retuvieron $${paid.toLocaleString('es-AR')} como ingreso extraordinario.`
+              : ''
+          }`,
+        ),
+      )
+      replaceTicket(updated)
+      await saveTickets([updated])
+      if (paid > 0) await saveMeta()
+      notify('Boleta dada de baja y números liberados para reventa.', 'success')
+    },
+
     runOverdueCutoff: async () => {
       const config = requireConfig()
       const now = new Date()
@@ -745,11 +814,11 @@ export const useAppStore = create<AppState>((set, get) => {
           const copy = cloneTicket(ticket)
           const status = getInstallmentStatus(config, ticket, now)
           amount += status.overdueAmount
-          copy.status = 'DEFAULTED' as TicketStatus
+          copy.status = 'SUSPENDED' as TicketStatus
           copy.historyLog.push(
             event(
-              'DEFAULTED',
-              `Corte por mora: ${status.overdueCount} cuota(s) vencida(s) por $${status.overdueAmount.toLocaleString('es-AR')}. Boleta caída.`,
+              'SUSPENDED',
+              `Corte por mora: ${status.overdueCount} cuota(s) vencida(s) por $${status.overdueAmount.toLocaleString('es-AR')}. Boleta suspendida y excluida de los cálculos.`,
             ),
           )
           changed.push(copy)

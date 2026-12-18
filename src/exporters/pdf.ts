@@ -1,14 +1,12 @@
 import { jsPDF } from 'jspdf'
 import autoTable from 'jspdf-autotable'
-import type {
-  CashBonusResolution,
-  CashBonusStage1Line,
-  CoverageLine,
-  CoverageSummary,
-  NumberExposure,
-  RaffleConfig,
-} from '../domain/types'
+import type { AgencyDayPlan, RaffleConfig } from '../domain/types'
 import { formatARS, formatDate } from '../domain/format'
+import {
+  CONDICION_PARTICIPACION_LABELS,
+  REGLA_GANADORES_LABELS,
+  TURNO_LABELS,
+} from '../domain/quinielaCalculator'
 
 function slug(text: string): string {
   return text
@@ -20,7 +18,7 @@ function slug(text: string): string {
     .slice(0, 40)
 }
 
-function header(doc: jsPDF, config: RaffleConfig, subtitle: string): number {
+function header(doc: jsPDF, config: RaffleConfig, subtitle: string, dateLabel: string): number {
   doc.setFillColor(14, 68, 49)
   doc.rect(0, 0, doc.internal.pageSize.getWidth(), 30, 'F')
   doc.setTextColor(255, 255, 255)
@@ -32,7 +30,7 @@ function header(doc: jsPDF, config: RaffleConfig, subtitle: string): number {
   doc.text(config.clubName, 14, 19)
   doc.text(subtitle, 14, 25)
   doc.setFontSize(9)
-  doc.text(`Sorteo: ${formatDate(config.drawDate)}`, doc.internal.pageSize.getWidth() - 14, 12, {
+  doc.text(`Jugada: ${dateLabel}`, doc.internal.pageSize.getWidth() - 14, 12, {
     align: 'right',
   })
   doc.text(`Emitido: ${new Date().toLocaleString('es-AR')}`, doc.internal.pageSize.getWidth() - 14, 19, {
@@ -49,7 +47,7 @@ function footer(doc: jsPDF): void {
     doc.setFontSize(8)
     doc.setTextColor(100, 116, 139)
     doc.text(
-      `RifaBlindada Club · Planilla de cobertura · Página ${i} de ${pages}`,
+      `RifaBlindada Club · Centro de Jugada Agencia · Página ${i} de ${pages}`,
       doc.internal.pageSize.getWidth() / 2,
       doc.internal.pageSize.getHeight() - 8,
       { align: 'center' },
@@ -59,169 +57,126 @@ function footer(doc: jsPDF): void {
 
 const GREEN = [16, 104, 68] as const
 const AMBER = [180, 83, 9] as const
-const SLATE = [51, 65, 85] as const
 
-export function exportCoveragePDF(
+export function exportAgencyDayPDF(
   config: RaffleConfig,
-  summary: CoverageSummary,
-  lines: CoverageLine[],
-  exposures: NumberExposure[],
-  stage1: CashBonusStage1Line[],
-  resolution: CashBonusResolution | null,
+  dayPlan: AgencyDayPlan,
 ): void {
-  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
-  let cursor = header(doc, config, 'Central de cobertura — planilla para agencia')
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const dateLabel = formatDate(`${dayPlan.fecha}T12:00:00`)
+  let cursor = header(
+    doc,
+    config,
+    'Centro de Jugada — planilla para agencia',
+    dateLabel,
+  )
 
   doc.setFontSize(10)
   doc.setFont('helvetica', 'bold')
-  doc.text(`Resumen: ${summary.coveredTickets} boletas pagas · ${summary.totalNumbers} números`, 14, cursor)
-  cursor += 6
+  doc.text(
+    `${dayPlan.planes.length} premio(s) · ${dayPlan.totalLineas} terminaciones · ${dayPlan.boletasElegibles} boleta(s) elegible(s)`,
+    14,
+    cursor,
+  )
+  cursor += 5.5
   doc.setFont('helvetica', 'normal')
   doc.text(
-    `Cobertura base ${formatARS(summary.baseCost)} · Bono Contado ${formatARS(summary.cashBonusCost)} · Total ${formatARS(summary.totalCost)} · Tope por número ${formatARS(config.maxBetPerNumberAlert)}`,
+    `Apuesta mínima en agencia ${formatARS(config.apuestaMinimaAgencia)} · Costo total del día ${formatARS(dayPlan.costoTotal)}`,
     14,
     cursor,
   )
   cursor += 8
 
-  const rankOrder = [...new Set(lines.map((line) => line.rankLabel))]
-  for (const rank of rankOrder) {
-    const rankLines = lines.filter((line) => line.rankLabel === rank)
-    autoTable(doc, {
-      startY: cursor,
-      head: [[`${rank} — ${rankLines[0]?.prizeDescription ?? ''}`, 'Número', 'Apostar', 'Boletas']],
-      body: rankLines.map((line, index) => [
-        String(index + 1),
-        line.number,
-        formatARS(line.amount),
-        line.ticketNumbers.join(' / '),
-      ]),
-      styles: { fontSize: 8, cellPadding: 1.6 },
-      headStyles: { fillColor: [...GREEN], textColor: 255 },
-      alternateRowStyles: { fillColor: [240, 253, 244] },
-      columnStyles: {
-        0: { cellWidth: 14 },
-        1: { fontStyle: 'bold', cellWidth: 30 },
-        2: { halign: 'right', cellWidth: 34 },
-      },
-      margin: { left: 14, right: 14 },
-      didDrawPage: () => {
-        cursor = 38
-      },
-    })
-    cursor = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursor
-    cursor += 6
-    if (cursor > doc.internal.pageSize.getHeight() - 30) {
-      doc.addPage()
-      cursor = 20
-    }
+  if (dayPlan.planes.length === 0) {
+    doc.setFontSize(10)
+    doc.setTextColor(100, 116, 139)
+    doc.text('No hay premios programados para esta fecha.', 14, cursor)
+    footer(doc)
+    doc.save(`${slug(config.title)}-jugada-agencia-${dayPlan.fecha}.pdf`)
+    return
   }
 
-  const alerts = exposures.filter((exposure) => exposure.overLimit)
-  if (alerts.length > 0) {
+  for (const plan of dayPlan.planes) {
     if (cursor > doc.internal.pageSize.getHeight() - 45) {
       doc.addPage()
       cursor = 20
     }
-    autoTable(doc, {
-      startY: cursor,
-      head: [['⚠ Números que superan el tope de banca', 'Total expuesto', 'Sugerencia']],
-      body: alerts.map((exposure) => [
-        exposure.number,
-        formatARS(exposure.totalAmount),
-        'Dividir en 2 tickets / agencias distintas',
-      ]),
-      styles: { fontSize: 8, cellPadding: 2 },
-      headStyles: { fillColor: [...AMBER], textColor: 255 },
-      margin: { left: 14, right: 14 },
-    })
-    cursor = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursor
-    cursor += 6
-  }
-
-  if (config.cashBonusConfig?.enabled && stage1.length > 0) {
-    if (cursor > doc.internal.pageSize.getHeight() - 50) {
-      doc.addPage()
-      cursor = 20
-    }
-    autoTable(doc, {
-      startY: cursor,
-      head: [['Bono Contado — Etapa 1 (Vespertina)', 'Número', 'Apostar', 'Veces', 'Compradores']],
-      body: stage1.map((line, index) => [
-        String(index + 1),
-        line.number2,
-        formatARS(line.amount),
-        String(line.timesChosen),
-        line.buyers.join(' / '),
-      ]),
-      styles: { fontSize: 8, cellPadding: 1.6 },
-      headStyles: { fillColor: [...SLATE], textColor: 255 },
-      margin: { left: 14, right: 14 },
-    })
-    cursor = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursor
-    cursor += 6
-  }
-
-  if (resolution && resolution.lines.length > 0) {
-    if (cursor > doc.internal.pageSize.getHeight() - 50) {
-      doc.addPage()
-      cursor = 20
-    }
-    autoTable(doc, {
-      startY: cursor,
-      head: [
-        [
-          `Bono Contado — Etapa 2 (Nocturna) · Ganó ${resolution.winning2} en Vespertina`,
-          'Número',
-          'Reinvertir',
-          'Boletas',
-        ],
-      ],
-      body: resolution.lines.map((line, index) => [
-        String(index + 1),
-        line.number4,
-        formatARS(line.amount),
-        line.ticketNumbers.join(' / '),
-      ]),
-      styles: { fontSize: 8, cellPadding: 1.6 },
-      headStyles: { fillColor: [...GREEN], textColor: 255 },
-      margin: { left: 14, right: 14 },
-    })
-    cursor = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursor
-  }
-
-  footer(doc)
-  doc.save(`${slug(config.title)}-planilla-cobertura.pdf`)
-}
-
-export function exportCollectionPDF(
-  config: RaffleConfig,
-  summary: CoverageSummary,
-  lines: CoverageLine[],
-): void {
-  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
-  let cursor = header(doc, config, 'Cobranza y cobertura')
-  doc.setFontSize(10)
-  doc.text(
-    `Boletas pagas: ${summary.coveredTickets} · Costo de cobertura: ${formatARS(summary.totalCost)}`,
-    14,
-    cursor,
-  )
-  cursor += 8
-  const rankOrder = [...new Set(lines.map((line) => line.rankLabel))]
-  for (const rank of rankOrder) {
-    const rankLines = lines.filter((line) => line.rankLabel === rank)
-    autoTable(doc, {
-      startY: cursor,
-      head: [[rank, 'Número', 'Monto']],
-      body: rankLines.map((line) => [line.prizeDescription, line.number, formatARS(line.amount)]),
-      styles: { fontSize: 8 },
-      headStyles: { fillColor: [...GREEN], textColor: 255 },
-      margin: { left: 14, right: 14 },
-    })
-    cursor = (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursor
+    doc.setFontSize(11)
+    doc.setFont('helvetica', 'bold')
+    doc.setTextColor(15, 23, 42)
+    doc.text(
+      `${TURNO_LABELS[plan.prize.turnoLoteria]} · ${plan.prize.nombre}`,
+      14,
+      cursor,
+    )
     cursor += 5
+    doc.setFontSize(8.5)
+    doc.setFont('helvetica', 'normal')
+    doc.setTextColor(71, 85, 105)
+    doc.text(
+      `Premio ${formatARS(plan.prize.montoPremio)} · ${plan.prize.digitos} cifra(s) (×${plan.multiplicador}) · ${REGLA_GANADORES_LABELS[plan.prize.reglaGanadores].split(' (')[0]} · ${CONDICION_PARTICIPACION_LABELS[plan.prize.condicionParticipacion]}`,
+      14,
+      cursor,
+    )
+    cursor += 4.5
+    doc.text(
+      `Apuesta unitaria ${formatARS(plan.apuestaUnitaria, true)} · ${plan.boletasElegibles} boleta(s) elegible(s) · Costo ${formatARS(plan.costoTotal)}`,
+      14,
+      cursor,
+    )
+    cursor += 3
+
+    if (!plan.valido) {
+      doc.setTextColor(180, 83, 9)
+      doc.setFont('helvetica', 'bold')
+      doc.text(
+        `ATENCIÓN: la apuesta ideal ${formatARS(plan.apuestaUnitaria, true)} no alcanza la apuesta mínima ${formatARS(config.apuestaMinimaAgencia)}. Revisar premio/cifras.`,
+        14,
+        cursor + 3,
+      )
+      doc.setTextColor(15, 23, 42)
+      cursor += 6
+    }
+
+    if (plan.lineas.length === 0) {
+      doc.setFontSize(8.5)
+      doc.setTextColor(100, 116, 139)
+      doc.text('Sin boletas elegibles para esta condición.', 14, cursor + 4)
+      cursor += 10
+      continue
+    }
+
+    const headFill = plan.valido ? GREEN : AMBER
+    autoTable(doc, {
+      startY: cursor + 2,
+      head: [['Número / Terminación', 'Cantidad de boletas', 'Monto a apostar ($)']],
+      body: plan.lineas.map((line) => [
+        line.terminacion,
+        String(line.cantidadBoletas),
+        formatARS(line.montoAApostar, true),
+      ]),
+      styles: { fontSize: 8.5, cellPadding: 1.8 },
+      headStyles: { fillColor: [...headFill], textColor: 255 },
+      alternateRowStyles: { fillColor: [240, 253, 244] },
+      columnStyles: {
+        0: { fontStyle: 'bold', halign: 'center', cellWidth: 55 },
+        1: { halign: 'center', cellWidth: 45 },
+        2: { halign: 'right' },
+      },
+      margin: { left: 14, right: 14 },
+    })
+    cursor =
+      (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursor
+    cursor += 8
   }
+
+  if (cursor > doc.internal.pageSize.getHeight() - 25) {
+    doc.addPage()
+    cursor = 20
+  }
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(11)
+  doc.text(`TOTAL A APOSTAR EN AGENCIA: ${formatARS(dayPlan.costoTotal, true)}`, 14, cursor)
   footer(doc)
-  doc.save(`${slug(config.title)}-cobranza.pdf`)
+  doc.save(`${slug(config.title)}-jugada-agencia-${dayPlan.fecha}.pdf`)
 }

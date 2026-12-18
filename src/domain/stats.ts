@@ -24,7 +24,9 @@ export function computeSellerStats(
     const reserved = own.filter((ticket) => ticket.status === 'RESERVED').length
     const paid = own.filter((ticket) => ticket.status === 'PAID_FULL').length
     const sold = own.filter((ticket) =>
-      ['PAID_FULL', 'IN_PROGRESS', 'DEFAULTED', 'RESERVED'].includes(ticket.status),
+      ['PAID_FULL', 'IN_PROGRESS', 'DEFAULTED', 'SUSPENDED', 'RESERVED', 'WINNER_EXEMPT'].includes(
+        ticket.status,
+      ),
     ).length
     const returnedCount = own.filter((ticket) => ticket.status === 'RETURNED').length
     const collected = own.reduce((sum, ticket) => sum + ticket.totalPaid, 0)

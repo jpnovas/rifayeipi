@@ -1,7 +1,6 @@
 // ============================================================================
 // RifaBlindada Club — Modelo de dominio
-// Todo parámetro comercial vive en RaffleConfig: no hay valores de negocio
-// hardcodeados en la UI ni en el motor de cálculo.
+// Arquitectura unificada: todos los premios/sorteos viven en `prizes: PrizeItem[]`.
 // ============================================================================
 
 export type RaffleStatus = 'DRAFT' | 'ACTIVE' | 'CLOSED' | 'FINISHED'
@@ -13,6 +12,7 @@ export type TicketStatus =
   | 'PAID_FULL'
   | 'WINNER_EXEMPT'
   | 'DEFAULTED'
+  | 'SUSPENDED'
   | 'RETURNED'
 
 export type PaymentPlan = 'CASH' | 'INSTALLMENTS'
@@ -30,39 +30,85 @@ export type HistoryEventType =
   | 'CASH_BONUS'
   | 'RETURNED'
   | 'DEFAULTED'
+  | 'SUSPENDED'
+  | 'REACTIVATED'
+  | 'CANCELLED'
   | 'RELEASED'
   | 'NOTE'
 
-/** Premio de la rifa. `effectiveMultiplier` y `betPerNumber` son derivados. */
-export interface PrizeConfig {
+// ----------------------------------------------------------------------------
+// Premios / sorteos unificados
+// ----------------------------------------------------------------------------
+
+export type LotteryTurn = 'VESPERTINA' | 'NOCTURNA'
+
+export type PrizeDigits = 1 | 2 | 3 | 4
+
+export type WinnerRule = 'INDIVIDUAL' | 'A_REPARTIR'
+
+export type ParticipationCondition =
+  | 'TODOS'
+  | 'CUOTA_AL_DIA'
+  | 'PAGO_TOTAL'
+  | 'BONO_CONTADO'
+
+export type RecurrenceFrequency = 'DIARIO' | 'SEMANAL' | 'MENSUAL'
+
+/**
+ * Único modelo de premio/sorteo. Cada fecha es independiente y editable.
+ * `esRecurrente` / `frecuencia` quedan como metadato de cómo se generó.
+ */
+export interface PrizeItem {
+  id: string
+  nombre: string
+  /** Fecha del sorteo en formato YYYY-MM-DD. */
+  fecha: string
+  turnoLoteria: LotteryTurn
+  /** Valor del premio en pesos argentinos (ARS). */
+  montoPremio: number
+  /** Últimas N cifras de la boleta que participan (1 a 4). */
+  digitos: PrizeDigits
+  /** Posición de la quiniela (1 = a la cabeza por defecto). */
+  posicion: number
+  reglaGanadores: WinnerRule
+  condicionParticipacion: ParticipationCondition
+  esRecurrente?: boolean
+  frecuencia?: RecurrenceFrequency
+}
+
+/** Estructura anterior de premios: sólo se usa para migrar datos viejos. */
+export interface LegacyPrizeConfig {
   id: string
   rankLabel: string
   description: string
   marketValue: number
-  /** Cantidad de posiciones de la quiniela que cubre este premio (cabeza, 1° al 6°, etc.). */
   lotteryLocations: number
-  /** Multiplicador base de la quiniela para la cantidad de cifras de la rifa. */
   baseMultiplier: number
-  /** Derivado: baseMultiplier / lotteryLocations. */
   effectiveMultiplier: number
-  /** Derivado: marketValue / effectiveMultiplier. */
   betPerNumber: number
 }
 
-/** Bono estímulo para pagos de contado (flujo Vespertina -> Nocturna). */
-export interface CashBonusConfig {
+/** Estructura anterior del Bono Contado: sólo se usa para migrar datos viejos. */
+export interface LegacyCashBonusConfig {
   enabled: boolean
   prizeDescription: string
   targetPrizeValue: number
-  /** Etapa 1: cifras a jugar en la Vespertina (típicamente 2). */
   stage1Digits: number
-  /** Apuesta por boleta de la etapa 1. */
   stage1BetPerTicket: number
-  /** Multiplicador de pago de la etapa 1. */
   stage1Multiplier: number
-  /** Etapa 2: cifras a jugar en la Nocturna (típicamente 4). */
   stage2Digits: number
   stage2Multiplier: number
+}
+
+export interface LegacyMonthlyDraw {
+  index: number
+  label: string
+  kind: 'MONTHLY' | 'FINAL'
+  drawDate?: string
+  prizeDescription?: string
+  prizeValue?: number
+  betPerNumber?: number
+  numbersCoveredPerTicket?: number
 }
 
 export interface RaffleConfig {
@@ -76,39 +122,37 @@ export interface RaffleConfig {
   ticketPrice: number
   installmentsCount: number
   installmentValue: number
-  /** Fecha límite para acceder al Bono Contado (ISO). */
+  /** Fecha límite para acceder a premios con condición BONO_CONTADO (ISO). */
   cashPaymentDeadline: string
   /** Fecha del sorteo final (ISO). */
   drawDate: string
-  prizes: PrizeConfig[]
-  cashBonusConfig?: CashBonusConfig
+  /** Lista única de premios y sorteos de la rifa. */
+  prizes: PrizeItem[]
+  /** Apuesta mínima en agencia (ARS). Por defecto 100. */
+  apuestaMinimaAgencia: number
   /** Umbral de alerta de banca por número acumulado. */
   maxBetPerNumberAlert: number
-  /** Días entre cuotas para el corte por mora. Extensión parametrica del modelo. */
+  /** Días entre cuotas para el corte por mora. */
   installmentIntervalDays: number
   /** Semilla para generar el inventario de números de forma determinística. */
   numberSeed: number
-  /** Esquema mensual/programado opcional (Mes 1..N + Final). Permite calcular cobertura por periodo. */
-  monthlyDraws?: Array<{
-    index: number
-    label: string
-    kind: 'MONTHLY' | 'FINAL'
-    drawDate?: string
-    prizeDescription?: string
-    prizeValue?: number
-    /** Apuesta por número para este periodo (si aplica). */
-    betPerNumber?: number
-    /** Cantidad de números/boleta que cubren este sorteo (por defecto numbersPerTicket). */
-    numbersCoveredPerTicket?: number
-  }>
-  /** Premio cumplidor puntual (opcional) */
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Entrada posible de `normalizeConfig` / hidratación: acepta la configuración
+ * nueva y también documentos viejos con estructuras separadas.
+ */
+export interface RaffleConfigInput extends Partial<Omit<RaffleConfig, 'prizes'>> {
+  prizes?: Array<PrizeItem | LegacyPrizeConfig>
+  cashBonusConfig?: LegacyCashBonusConfig
+  monthlyDraws?: LegacyMonthlyDraw[]
   punctualPrizeConfig?: {
     enabled: boolean
     description: string
     betPerTicket: number
   }
-  createdAt: string
-  updatedAt: string
 }
 
 export interface Buyer {
@@ -159,7 +203,9 @@ export interface Ticket {
   /** Titular secundario (compra compartida). Opcional. */
   sharedBuyer?: SharedBuyer | null
   paymentPlan: PaymentPlan | null
+  /** Elegible para premios con condición BONO_CONTADO (pago total en plazo). */
   isEligibleForCashBonus: boolean
+  /** Compatibilidad con datos viejos del Bono Contado en dos etapas. */
   cashBonusSelection: CashBonusSelection | null
   payments: Payment[]
   totalPaid: number
@@ -196,98 +242,64 @@ export interface RaffleSnapshot {
   ledger: ExtraordinaryIncomeEntry[]
 }
 
-// ============================================================================
-// Resultados del motor de cobertura
-// ============================================================================
+// ----------------------------------------------------------------------------
+// Resultados del motor de agencia / presupuesto
+// ----------------------------------------------------------------------------
 
-export interface PrizeTicketBet {
-  prizeId: string
-  rankLabel: string
-  description: string
-  lotteryLocations: number
-  effectiveMultiplier: number
-  betPerNumber: number
-  subtotal: number
-}
-
-export interface TicketCoverage {
-  ticketNumber: number
-  eligible: boolean
-  assignedNumbers: string[]
-  prizeBets: PrizeTicketBet[]
-  perNumberTotal: number
-  baseCost: number
-  cashBonusCost: number
-  totalCost: number
-}
-
-/** Línea lista para jugar en agencia: un número exacto, una posición y un monto. */
-export interface CoverageLine {
-  prizeId: string
-  rankLabel: string
-  prizeDescription: string
-  number: string
-  amount: number
+export interface AgencyPrizeLine {
+  /** Terminación o número a jugar (últimas `digitos` cifras). */
+  terminacion: string
+  /** Cantidad de boletas distintas que aportan esa terminación. */
+  cantidadBoletas: number
+  /** Monto a apostar en agencia por esa terminación (ARS). */
+  montoAApostar: number
   ticketNumbers: number[]
+  /** Números completos que generaron la terminación (informativo). */
+  numbers: string[]
 }
 
-/** Exposición acumulada por número (suma de todas las posiciones). */
-export interface NumberExposure {
-  number: string
-  totalAmount: number
-  overLimit: boolean
-  locations: { rankLabel: string; amount: number }[]
-  ticketNumbers: number[]
+export interface AgencyPrizePlan {
+  prize: PrizeItem
+  multiplicador: number
+  apuestaUnitaria: number
+  premioMinimoQueCubre: number
+  /** false cuando la apuesta ideal no alcanza el mínimo de agencia. */
+  valido: boolean
+  lineas: AgencyPrizeLine[]
+  costoTotal: number
+  boletasElegibles: number
 }
 
-export interface CoverageSummary {
-  coveredTickets: number
-  totalNumbers: number
-  baseCost: number
-  cashBonusCost: number
-  totalCost: number
-  paidTicketsCount: number
-  averageCostPerTicket: number
+export interface AgencyDayPlan {
+  fecha: string
+  planes: AgencyPrizePlan[]
+  costoTotal: number
+  totalLineas: number
+  boletasElegibles: number
 }
 
-export interface CashBonusStage1Line {
-  number2: string
-  amount: number
-  timesChosen: number
-  ticketNumbers: number[]
-  buyers: string[]
+export interface CoverageBudgetDate {
+  fecha: string
+  costoTotal: number
+  cantidadPremios: number
+  cantidadLineas: number
 }
 
-export interface CashBonusStage1Winner {
-  ticketNumber: number
-  buyerName: string
-  number2: string
-  stake: number
-  payout: number
-  number4: string | null
-  reinvested: number
+export interface CoverageBudgetSummary {
+  costoTotal: number
+  porFecha: CoverageBudgetDate[]
+  premiosInvalidos: number
+  totalLineas: number
 }
 
-export interface CashBonusStage2Line {
-  number4: string
-  amount: number
-  ticketNumbers: number[]
-  buyers: string[]
-  overLimit: boolean
-}
-
-export interface CashBonusResolution {
-  winningNumber: string
-  winning2: string
-  winners: CashBonusStage1Winner[]
-  lines: CashBonusStage2Line[]
-  /** Apuesta total jugada en la etapa 1 (todas las boletas elegibles). */
-  stage1TotalStake: number
-  /** Apuesta de las boletas ganadoras de la etapa 1. */
-  winningStake: number
-  totalPayout: number
-  totalReinvested: number
-  unmatchedTickets: number
+export interface OverdueTicketRow {
+  ticket: Ticket
+  dueCount: number
+  paidCount: number
+  overdueCount: number
+  overdueAmount: number
+  remainingAmount: number
+  nextDueDate: string | null
 }
 
 export interface FinancialSummary {

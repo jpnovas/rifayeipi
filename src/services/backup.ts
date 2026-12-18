@@ -64,9 +64,6 @@ export function parseSnapshotFile(text: string): RaffleSnapshot {
     throw new Error('Falta la configuración de la rifa en el archivo.')
   }
   const config = payload.config as import('../domain/types').RaffleConfig
-  if (!config.prizes || !Array.isArray(config.prizes) || config.prizes.length === 0) {
-    throw new Error('La configuración importada no tiene premios.')
-  }
   if (!Number.isFinite(Number(config.totalTickets)) || Number(config.totalTickets) < 1) {
     throw new Error('La configuración importada tiene una cantidad de boletas inválida.')
   }

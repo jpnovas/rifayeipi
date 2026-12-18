@@ -1,6 +1,15 @@
 import type { CashBonusSelection, RaffleConfig, Ticket } from './types'
 import { daysBetween } from './format'
 import { canFitInventory, inventoryCapacity, requiredNumbers } from './inventory'
+import {
+  APUESTA_MINIMA_AGENCIA,
+  formatDateOnly,
+  isPrizeDigits,
+  isValidDateOnly,
+  parseDateOnly,
+  resolveApuestaMinima,
+  validatePrizeAmount,
+} from './quinielaCalculator'
 
 export type IssueSeverity = 'error' | 'warning'
 
@@ -8,10 +17,6 @@ export interface ConfigIssue {
   field: string
   message: string
   severity: IssueSeverity
-}
-
-export function isCashBonusComplete(config: RaffleConfig): boolean {
-  return Boolean(config.cashBonusConfig?.enabled)
 }
 
 export function validateConfig(config: RaffleConfig): ConfigIssue[] {
@@ -52,6 +57,15 @@ export function validateConfig(config: RaffleConfig): ConfigIssue[] {
       )
     }
   }
+
+  const apuestaMinima = resolveApuestaMinima(config.apuestaMinimaAgencia)
+  if (!Number.isFinite(config.apuestaMinimaAgencia) || config.apuestaMinimaAgencia <= 0) {
+    error(
+      'apuestaMinimaAgencia',
+      `La apuesta mínima de agencia debe ser mayor a cero (por defecto ${APUESTA_MINIMA_AGENCIA}).`,
+    )
+  }
+
   if (config.installmentIntervalDays < 1) {
     error('installmentIntervalDays', 'El intervalo entre cuotas debe ser de al menos 1 día.')
   }
@@ -75,31 +89,37 @@ export function validateConfig(config: RaffleConfig): ConfigIssue[] {
     }
   }
 
-  if (config.prizes.length === 0) {
-    error('prizes', 'La rifa necesita al menos un premio.')
+  if (!Array.isArray(config.prizes) || config.prizes.length === 0) {
+    error('prizes', 'La rifa necesita al menos un premio o sorteo.')
   }
-  config.prizes.forEach((prize, index) => {
+  const maxDigits = Math.min(4, config.totalDigits)
+  ;(config.prizes ?? []).forEach((prize, index) => {
     const field = `prizes.${index}`
-    if (!prize.rankLabel.trim()) error(field, `Premio #${index + 1}: falta la etiqueta de puesto.`)
-    if (!prize.description.trim()) error(field, `Premio #${index + 1}: falta la descripción.`)
-    if (prize.marketValue <= 0) error(field, `Premio #${index + 1}: el valor de mercado debe ser positivo.`)
-    if (prize.lotteryLocations < 1) error(field, `Premio #${index + 1}: debe cubrir al menos 1 ubicación.`)
-    if (prize.baseMultiplier <= 0) error(field, `Premio #${index + 1}: el multiplicador base debe ser positivo.`)
+    const label = `Premio #${index + 1}${prize.nombre ? ` (${prize.nombre})` : ''}`
+    if (!prize.nombre?.trim()) error(field, `${label}: falta el nombre del premio.`)
+    if (!isValidDateOnly(prize.fecha)) error(field, `${label}: la fecha debe tener formato YYYY-MM-DD.`)
+    if (!isPrizeDigits(prize.digitos)) error(field, `${label}: los dígitos deben estar entre 1 y 4.`)
+    if (prize.digitos > maxDigits) {
+      error(
+        field,
+        `${label}: juega a ${prize.digitos} cifras, pero la rifa usa ${config.totalDigits} cifras por número.`,
+      )
+    }
+    if (!prize.turnoLoteria || !['VESPERTINA', 'NOCTURNA'].includes(prize.turnoLoteria)) {
+      error(field, `${label}: turno de lotería inválido.`)
+    }
+    if (!Number.isInteger(prize.posicion) || prize.posicion < 1) {
+      error(field, `${label}: la posición debe ser un entero mayor o igual a 1.`)
+    }
+    if (!Number.isFinite(prize.montoPremio) || prize.montoPremio <= 0) {
+      error(field, `${label}: el monto del premio debe ser mayor a cero.`)
+    } else if (isPrizeDigits(prize.digitos)) {
+      const validation = validatePrizeAmount(prize.montoPremio, prize.digitos, apuestaMinima)
+      if (!validation.valido) {
+        error(field, `${label}: ${validation.mensaje} ${validation.detalle}`)
+      }
+    }
   })
-
-  const bonus = config.cashBonusConfig
-  if (bonus?.enabled) {
-    if (bonus.targetPrizeValue <= 0) error('cashBonus', 'El valor del premio estímulo debe ser positivo.')
-    if (bonus.stage1Digits < 1 || bonus.stage1Digits > config.totalDigits) {
-      error('cashBonus', `La etapa 1 debe jugar entre 1 y ${config.totalDigits} cifras.`)
-    }
-    if (bonus.stage2Digits < 1 || bonus.stage2Digits > config.totalDigits) {
-      error('cashBonus', `La etapa 2 debe jugar entre 1 y ${config.totalDigits} cifras.`)
-    }
-    if (bonus.stage1BetPerTicket <= 0) error('cashBonus', 'La apuesta de la etapa 1 debe ser positiva.')
-    if (bonus.stage1Multiplier <= 0) error('cashBonus', 'El multiplicador de la etapa 1 debe ser positivo.')
-    if (bonus.stage2Multiplier <= 0) error('cashBonus', 'El multiplicador de la etapa 2 debe ser positivo.')
-  }
 
   return issues
 }
@@ -108,20 +128,21 @@ export function configHasErrors(config: RaffleConfig): boolean {
   return validateConfig(config).some((issue) => issue.severity === 'error')
 }
 
-/** Valida los números elegidos para el Bono Contado. */
+/**
+ * Compatibilidad con datos viejos: valida una selección de Bono Contado de dos
+ * etapas. La arquitectura nueva ya no usa esta selección especial.
+ */
 export function validateCashBonusSelection(
   config: RaffleConfig,
   selection: CashBonusSelection | null,
 ): string | null {
-  if (!config.cashBonusConfig?.enabled) return 'El Bono Contado está deshabilitado.'
   if (!selection) return 'Faltan los números del Bono Contado.'
-  const stage1 = selection.stage1Number2Digits
-  const stage2 = selection.stage2Number4Digits
-  if (!new RegExp(`^\\d{${config.cashBonusConfig.stage1Digits}}$`).test(stage1)) {
-    return `La etapa 1 debe tener exactamente ${config.cashBonusConfig.stage1Digits} cifras.`
+  if (config.totalDigits < 1) return 'Configuración de cifras inválida.'
+  if (!new RegExp(`^\\d{2}$`).test(selection.stage1Number2Digits)) {
+    return 'La etapa 1 debe tener exactamente 2 cifras.'
   }
-  if (!new RegExp(`^\\d{${config.cashBonusConfig.stage2Digits}}$`).test(stage2)) {
-    return `La etapa 2 debe tener exactamente ${config.cashBonusConfig.stage2Digits} cifras.`
+  if (!new RegExp(`^\\d{${config.totalDigits}}$`).test(selection.stage2Number4Digits)) {
+    return `La etapa 2 debe tener exactamente ${config.totalDigits} cifras.`
   }
   return null
 }
@@ -146,7 +167,10 @@ export function getInstallmentStatus(
 ): InstallmentStatus {
   const paidCount = ticket.payments.length
   const remainingAmount = Math.max(0, config.ticketPrice - ticket.totalPaid)
-  const isComplete = ticket.totalPaid >= config.ticketPrice - 0.01
+  const isComplete =
+    ticket.totalPaid >= config.ticketPrice - 0.01 ||
+    ticket.status === 'PAID_FULL' ||
+    ticket.status === 'WINNER_EXEMPT'
   const intervalDays = Math.max(1, config.installmentIntervalDays)
 
   if (ticket.paymentPlan !== 'INSTALLMENTS' || isComplete) {
@@ -196,6 +220,36 @@ export function isTicketOverdue(
   ticket: Ticket,
   now: Date = new Date(),
 ): boolean {
-  if (ticket.status !== 'IN_PROGRESS') return false
+  if (ticket.status !== 'IN_PROGRESS' && ticket.status !== 'RESERVED') return false
   return getInstallmentStatus(config, ticket, now).isOverdue
+}
+
+export function isTicketFullyPaid(config: RaffleConfig, ticket: Ticket): boolean {
+  return (
+    ticket.totalPaid >= config.ticketPrice - 0.01 ||
+    ticket.status === 'PAID_FULL' ||
+    ticket.status === 'WINNER_EXEMPT'
+  )
+}
+
+export function referenceDateForDateOnly(fecha: string): Date {
+  if (!isValidDateOnly(fecha)) return new Date()
+  const date = parseDateOnly(fecha)
+  return new Date(
+    date.getUTCFullYear(),
+    date.getUTCMonth(),
+    date.getUTCDate(),
+    23,
+    59,
+    59,
+    999,
+  )
+}
+
+export function isValidDateOnlyString(value: unknown): value is string {
+  return isValidDateOnly(value)
+}
+
+export function dateOnlyLabel(fecha: string): string {
+  return isValidDateOnly(fecha) ? formatDateOnly(parseDateOnly(fecha)) : fecha
 }
