@@ -416,7 +416,7 @@ export function ConfigPage() {
             </Field>
             <Field
               label="Apuesta mínima en agencia ($)"
-              hint={`Por defecto ${formatARS(APUESTA_MINIMA_AGENCIA)}. Es el mínimo total por jugada: se reparte entre las terminaciones y, si la suma ideal no alcanza, se completa hasta este valor.`}
+              hint={`Por defecto ${formatARS(APUESTA_MINIMA_AGENCIA)}. Es el mínimo por terminación: en Individual se multiplica por cada número de boleta y en A repartir se considera una sola apuesta por terminación. Si la base ideal no alcanza, se completa al mínimo.`}
             >
               <Input
                 type="number"
@@ -534,8 +534,9 @@ export function ConfigPage() {
               </p>
               <p>
                 <strong className="text-slate-700">Apuesta mínima:</strong>{' '}
-                {formatARS(draft.apuestaMinimaAgencia)} total por jugada en agencia. Se reparte entre
-                las terminaciones; si la suma ideal no llega, se completa al mínimo.
+                {formatARS(draft.apuestaMinimaAgencia)} por terminación en agencia. En Individual
+                se multiplica por cada número de boleta; en A repartir se considera una sola
+                apuesta por terminación. Si la base ideal no alcanza, se completa al mínimo.
               </p>
               <p>
                 <strong className="text-slate-700">Fechas programadas:</strong>{' '}
@@ -635,12 +636,13 @@ export function ConfigPage() {
                           ) : (
                             <div>
                               <Badge className="bg-sky-50 text-sky-700 ring-sky-200">
-                                Mínimo total
+                                Mínimo por terminación
                               </Badge>
                               <p className="mt-1 max-w-[230px] text-[10px] leading-relaxed text-sky-700">
-                                Ideal {formatARS(validation.apuestaIdeal, true)} por terminación. Se
-                                suma entre terminaciones; si no alcanza{' '}
-                                {formatARS(draft.apuestaMinimaAgencia)}, se completa al mínimo.
+                                Ideal {formatARS(validation.apuestaIdeal, true)} por terminación. En
+                                Individual se multiplica por cada número de boleta; si la base no
+                                alcanza {formatARS(draft.apuestaMinimaAgencia)}, se completa al
+                                mínimo.
                               </p>
                             </div>
                           )}
@@ -1140,7 +1142,7 @@ function PrizeEditorModal({
                 ) : (
                   <AlertTriangle className="h-4 w-4" />
                 )}
-                Validación en vivo · {formatARS(apuestaMinima)} de apuesta mínima total
+                Validación en vivo · {formatARS(apuestaMinima)} de apuesta mínima por terminación
               </p>
               <p
                 className={cn(
@@ -1180,10 +1182,10 @@ function PrizeEditorModal({
           </div>
           {!validation.valido && monto > 0 && (
             <p className="mt-3 rounded-xl bg-white/70 px-3 py-2 text-[11px] leading-relaxed text-sky-900 ring-1 ring-inset ring-sky-200">
-              <strong>Se puede guardar igual.</strong> En la agencia se suma el valor de todas las
-              terminaciones elegidas: si el total llega a {formatARS(apuestaMinima)}, cada una va con
-              su apuesta ideal; si no llega, se completa hasta {formatARS(apuestaMinima)} repartido
-              entre las terminaciones.
+              <strong>Se puede guardar igual.</strong> El mínimo de {formatARS(apuestaMinima)} se
+              controla por cada terminación: en Individual se multiplica la apuesta ideal por cada
+              número de boleta de esa terminación; en A repartir se toma una sola apuesta por
+              terminación. Si la base no llega al mínimo, se completa.
             </p>
           )}
           {!validation.valido && validation.sugerenciaDigitos !== null && (
@@ -1204,8 +1206,8 @@ function PrizeEditorModal({
           )}
           {monto > 0 && !validation.valido && validation.sugerenciaDigitos === null && (
             <p className="mt-3 text-[11px] font-medium text-sky-900">
-              La apuesta ideal es muy baja incluso para 1 cifra; se puede guardar y la jugada se
-              completará automáticamente al mínimo de agencia.
+              La apuesta ideal es muy baja incluso para 1 cifra; se puede guardar y cada terminación
+              se completará automáticamente al mínimo de agencia.
             </p>
           )}
         </div>

@@ -81,7 +81,7 @@ export function exportAgencyDayPDF(
   cursor += 5.5
   doc.setFont('helvetica', 'normal')
   doc.text(
-    `Apuesta mínima en agencia ${formatARS(config.apuestaMinimaAgencia)} (total por jugada) · Costo total del día ${formatARS(dayPlan.costoTotal)}`,
+    `Apuesta mínima en agencia ${formatARS(config.apuestaMinimaAgencia)} (por terminación) · Costo total del día ${formatARS(dayPlan.costoTotal)}`,
     14,
     cursor,
   )
@@ -127,13 +127,28 @@ export function exportAgencyDayPDF(
     cursor += 3
 
     if (plan.lineas.length > 0 && plan.minimoAplicado) {
-      const note = `Mínimo de agencia aplicado: total ideal ${formatARS(
-        plan.costoIdeal,
-        true,
-      )} → total ${formatARS(plan.costoTotal, true)} (mínimo ${formatARS(
-        config.apuestaMinimaAgencia,
-        true,
-      )}).`
+      const note =
+        plan.prize.reglaGanadores === 'A_REPARTIR'
+          ? `Mínimo de agencia aplicado: en A repartir se considera una sola apuesta por terminación. La apuesta ideal es ${formatARS(
+              plan.apuestaUnitariaIdeal,
+              true,
+            )} por terminación y se completó a ${formatARS(
+              config.apuestaMinimaAgencia,
+              true,
+            )} por cada una de las ${plan.lineas.length} terminación(es); costo total ${formatARS(
+              plan.costoTotal,
+              true,
+            )}.`
+          : `Mínimo de agencia aplicado en ${plan.lineasConMinimoAplicado} de ${plan.lineas.length} terminación(es): en Individual la apuesta ideal (${formatARS(
+              plan.apuestaUnitariaIdeal,
+              true,
+            )}) se multiplica por la cantidad de números de cada terminación; base ideal ${formatARS(
+              plan.costoIdeal,
+              true,
+            )} → costo total ${formatARS(plan.costoTotal, true)} (mínimo ${formatARS(
+              config.apuestaMinimaAgencia,
+              true,
+            )} por terminación).`
       const noteLines = doc.splitTextToSize(note, doc.internal.pageSize.getWidth() - 28) as string[]
       doc.setTextColor(...SKY)
       doc.setFont('helvetica', 'bold')
@@ -142,10 +157,16 @@ export function exportAgencyDayPDF(
       doc.setFont('helvetica', 'normal')
       cursor += 2 + noteLines.length * 4
     } else if (plan.lineas.length > 0 && !plan.valido) {
-      const note = `La apuesta ideal es menor al mínimo por terminación, pero el total de ${plan.lineas.length} terminación(es) suma ${formatARS(
+      const note = `En Individual la apuesta ideal (${formatARS(
+        plan.apuestaUnitariaIdeal,
+        true,
+      )}) se multiplica por la cantidad de números de cada terminación; el total de ${formatARS(
         plan.costoTotal,
         true,
-      )} y alcanza el mínimo de agencia de ${formatARS(config.apuestaMinimaAgencia, true)}.`
+      )} alcanza el mínimo de ${formatARS(
+        config.apuestaMinimaAgencia,
+        true,
+      )} por terminación sin completar terminaciones.`
       const noteLines = doc.splitTextToSize(note, doc.internal.pageSize.getWidth() - 28) as string[]
       doc.setTextColor(...GREEN)
       doc.setFont('helvetica', 'normal')
@@ -165,10 +186,10 @@ export function exportAgencyDayPDF(
     const headFill = plan.minimoAplicado ? SKY : GREEN
     autoTable(doc, {
       startY: cursor + 2,
-      head: [['Número / Terminación', 'Cantidad de boletas', 'Monto a apostar ($)']],
+      head: [['Número / Terminación', 'Cantidad de números', 'Monto a apostar ($)']],
       body: plan.lineas.map((line) => [
         line.terminacion,
-        String(line.cantidadBoletas),
+        String(line.cantidadNumeros),
         formatARS(line.montoAApostar, true),
       ]),
       styles: { fontSize: 8.5, cellPadding: 1.8 },

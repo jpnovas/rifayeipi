@@ -183,7 +183,7 @@ export function DashboardPage({ onNavigate }: { onNavigate: (page: Page) => void
               budget.premiosConMinimoAplicado > 0 ? (
                 <div className="flex items-center gap-2 text-[11px] font-medium text-sky-700">
                   <Info className="h-3.5 w-3.5" />
-                  {budget.premiosConMinimoAplicado} premio(s) completados al mínimo de agencia
+                  {budget.premiosConMinimoAplicado} premio(s) con mínimo aplicado por terminación
                 </div>
               ) : (
                 <div className="flex items-center gap-2 text-[11px] text-emerald-700">

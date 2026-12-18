@@ -20,7 +20,7 @@ export const QUINIELA_MULTIPLIERS: Record<PrizeDigits, number> = {
   4: 3500,
 }
 
-/** Apuesta mínima total por jugada en agencia (ARS). */
+/** Apuesta mínima de agencia por terminación (ARS). */
 export const APUESTA_MINIMA_AGENCIA = 100
 
 export const PRIZE_DIGITS_OPTIONS: PrizeDigits[] = [1, 2, 3, 4]
@@ -131,11 +131,9 @@ export function validatePrizeAmount(
     mensaje = `La apuesta ideal es ${formatARS(
       apuestaIdeal,
       true,
-    )} por terminación y queda por debajo del mínimo total de agencia (${formatARS(
+    )} por terminación y queda por debajo del mínimo de agencia (${formatARS(
       minima,
-    )}). Se puede jugar igual: si la suma de las terminaciones no alcanza el mínimo, se completa a ${formatARS(
-      minima,
-    )}.`
+    )} por terminación). Se puede jugar igual: en Individual se multiplica por cada número de boleta y se completa al mínimo si no llega; en A repartir se apuesta el mínimo por terminación.`
     detalle = `Sugerencia opcional: bajar a ${sugerenciaDigitos} cifra${
       sugerenciaDigitos === 1 ? '' : 's'
     } (apuesta ideal ${formatARS(sugerenciaApuesta, true)} por ${
@@ -145,9 +143,9 @@ export function validatePrizeAmount(
     mensaje = `La apuesta ideal es ${formatARS(
       apuestaIdeal,
       true,
-    )} por terminación y queda por debajo del mínimo total de agencia (${formatARS(
+    )} por terminación y queda por debajo del mínimo de agencia (${formatARS(
       minima,
-    )}). Se puede jugar igual: la jugada se completa automáticamente al mínimo.`
+    )} por terminación). Se puede jugar igual: cada terminación se completa automáticamente al mínimo.`
     detalle = `Con 1 cifra (×7) y una apuesta de ${formatARS(
       minima,
     )} el premio cubierto es ${formatARS(minima * QUINIELA_MULTIPLIERS[1])}.`

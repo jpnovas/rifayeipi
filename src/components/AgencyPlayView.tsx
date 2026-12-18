@@ -50,27 +50,35 @@ export function buildCopyableAgencyPlan(
         prizePlan.prize.reglaGanadores === 'A_REPARTIR' ? 'a repartir' : 'individual'
       }) · ${CONDICION_PARTICIPACION_SHORT[prizePlan.prize.condicionParticipacion]}`,
     )
+    const ruleLabel =
+      prizePlan.prize.reglaGanadores === 'A_REPARTIR'
+        ? 'una sola apuesta por terminación'
+        : 'por cada número de boleta'
     lines.push(
-      `Apuesta ideal: ${formatARS(prizePlan.apuestaUnitariaIdeal, true)} · Costo: ${formatARS(
-        prizePlan.costoTotal,
+      `Apuesta ideal: ${formatARS(
+        prizePlan.apuestaUnitariaIdeal,
         true,
-      )}`,
+      )} (${ruleLabel}) · Costo: ${formatARS(prizePlan.costoTotal, true)}`,
     )
     if (prizePlan.minimoAplicado) {
       lines.push(
-        `Mínimo de agencia aplicado: total ideal ${formatARS(
+        `Mínimo de agencia aplicado en ${prizePlan.lineasConMinimoAplicado} de ${
+          prizePlan.lineas.length
+        } terminación(es): base ideal ${formatARS(
           prizePlan.costoIdeal,
           true,
         )} → total ${formatARS(prizePlan.costoTotal, true)} (mínimo ${formatARS(
           config.apuestaMinimaAgencia,
-        )}).`,
+        )} por terminación).`,
       )
     } else if (!prizePlan.valido && prizePlan.lineas.length > 0) {
       lines.push(
-        `La apuesta ideal es menor que el mínimo, pero el total de ${prizePlan.lineas.length} terminación(es) suma ${formatARS(
+        `La apuesta ideal se multiplica por la cantidad de números de cada terminación; el total de ${formatARS(
           prizePlan.costoTotal,
           true,
-        )} y alcanza el mínimo de agencia.`,
+        )} alcanza el mínimo de ${formatARS(
+          config.apuestaMinimaAgencia,
+        )} por terminación sin completar terminaciones.`,
       )
     }
     if (prizePlan.lineas.length === 0) {
@@ -78,7 +86,7 @@ export function buildCopyableAgencyPlan(
     } else {
       prizePlan.lineas.forEach((line) => {
         lines.push(
-          `${line.terminacion} | ${line.cantidadBoletas} boleta(s) | ${formatARS(
+          `${line.terminacion} | ${line.cantidadNumeros} número(s) | ${formatARS(
             line.montoAApostar,
             true,
           )}`,
@@ -271,10 +279,11 @@ export function AgencyPlayView({
           <div className="mt-3">
             <Alert
               tone="info"
-              title={`${adjustedPrizes} premio(s) completan el mínimo de agencia`}
+              title={`${adjustedPrizes} premio(s) con mínimo aplicado por terminación`}
             >
-              La suma de la apuesta ideal no llegó a {formatARS(config.apuestaMinimaAgencia)}. El
-              total se completó a ese mínimo y se repartió entre las terminaciones del premio.
+              El mínimo de {formatARS(config.apuestaMinimaAgencia)} se controla por cada
+              terminación. En A repartir se considera una sola apuesta por terminación; en
+              Individual se multiplica por cada número de boleta.
             </Alert>
           </div>
         )}
@@ -361,32 +370,55 @@ export function AgencyPlayView({
                         <div className="mb-3 flex items-start gap-2 rounded-xl bg-sky-50 px-3 py-2 text-[11px] leading-relaxed text-sky-900 ring-1 ring-inset ring-sky-200">
                           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <span>
-                            <strong>Mínimo de agencia aplicado:</strong> la apuesta ideal es{' '}
-                            {formatARS(prizePlan.apuestaUnitariaIdeal, true)} y la suma ideal era{' '}
-                            {formatARS(prizePlan.costoIdeal, true)}. Se completó a{' '}
-                            {formatARS(prizePlan.costoTotal, true)} (mínimo{' '}
-                            {formatARS(config.apuestaMinimaAgencia)}) repartido entre las{' '}
-                            {prizePlan.lineas.length} terminación(es).
+                            <strong>Mínimo de agencia aplicado:</strong>{' '}
+                            {prizePlan.prize.reglaGanadores === 'A_REPARTIR' ? (
+                              <>
+                                en A repartir se considera una sola apuesta por terminación. La
+                                apuesta ideal es{' '}
+                                {formatARS(prizePlan.apuestaUnitariaIdeal, true)}; las{' '}
+                                {prizePlan.lineasConMinimoAplicado} terminación(es) que no llegaban
+                                a {formatARS(config.apuestaMinimaAgencia)} se completaron al
+                                mínimo. Costo total {formatARS(prizePlan.costoTotal, true)}.
+                              </>
+                            ) : (
+                              <>
+                                en Individual la apuesta ideal{' '}
+                                {formatARS(prizePlan.apuestaUnitariaIdeal, true)} se multiplica por
+                                la cantidad de números de cada terminación. Se completaron al
+                                mínimo {prizePlan.lineasConMinimoAplicado} de{' '}
+                                {prizePlan.lineas.length} terminación(es); costo total{' '}
+                                {formatARS(prizePlan.costoTotal, true)}.
+                              </>
+                            )}
                           </span>
                         </div>
                       ) : !prizePlan.valido ? (
                         <div className="mb-3 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-800 ring-1 ring-inset ring-emerald-200">
                           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <span>
-                            <strong>Cobertura con apuesta ideal:</strong>{' '}
-                            {formatARS(prizePlan.apuestaUnitariaIdeal, true)} por terminación ×{' '}
-                            {prizePlan.lineas.length} terminación(es) ={' '}
-                            {formatARS(prizePlan.costoTotal, true)}. Alcanza el mínimo de agencia de{' '}
-                            {formatARS(config.apuestaMinimaAgencia)} sin ajustes.
+                            <strong>Cobertura con apuesta ideal:</strong> en Individual la apuesta
+                            ideal {formatARS(prizePlan.apuestaUnitariaIdeal, true)} se multiplica
+                            por la cantidad de números de cada terminación; el total{' '}
+                            {formatARS(prizePlan.costoTotal, true)} alcanza el mínimo de agencia
+                            de {formatARS(config.apuestaMinimaAgencia)} sin completar
+                            terminaciones.
                           </span>
                         </div>
                       ) : (
                         <div className="mb-3 flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2 text-[11px] leading-relaxed text-emerald-800 ring-1 ring-inset ring-emerald-200">
                           <Trophy className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                           <span>
-                            <strong>Validación OK:</strong> apuesta ideal{' '}
-                            {formatARS(prizePlan.apuestaUnitariaIdeal, true)} por terminación ·
-                            costo total {formatARS(prizePlan.costoTotal, true)}.
+                            <strong>Validación OK:</strong>{' '}
+                            {prizePlan.prize.reglaGanadores === 'A_REPARTIR'
+                              ? `apuesta ideal ${formatARS(
+                                  prizePlan.apuestaUnitariaIdeal,
+                                  true,
+                                )} por terminación (una sola apuesta por terminación)`
+                              : `apuesta ideal ${formatARS(
+                                  prizePlan.apuestaUnitariaIdeal,
+                                  true,
+                                )} × cantidad de números de cada terminación`}{' '}
+                            · costo total {formatARS(prizePlan.costoTotal, true)}.
                           </span>
                         </div>
                       )}
@@ -396,7 +428,7 @@ export function AgencyPlayView({
                         <thead>
                           <tr className="border-b border-slate-100">
                             <th className="table-th">Número / Terminación</th>
-                            <th className="table-th text-center">Cantidad de boletas</th>
+                            <th className="table-th text-center">Cantidad de números</th>
                             <th className="table-th text-right">Monto a apostar ($)</th>
                           </tr>
                         </thead>
@@ -416,7 +448,7 @@ export function AgencyPlayView({
                                 </span>
                               </td>
                               <td className="table-td text-center font-semibold tabular-nums text-slate-700">
-                                {line.cantidadBoletas}
+                                {line.cantidadNumeros}
                               </td>
                               <td className="table-td text-right font-semibold tabular-nums text-slate-900">
                                 {formatARS(line.montoAApostar, true)}

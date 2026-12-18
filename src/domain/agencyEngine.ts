@@ -124,44 +124,27 @@ export function isTicketEligibleForCondition(
 }
 
 /**
- * Reparte el total a apostar entre las líneas del premio.
- * - Si la suma ideal alcanza el mínimo de agencia, cada línea va con su ideal.
- * - Si no alcanza, se completa el total al mínimo de agencia en forma
- *   proporcional a la multiplicidad de cada línea (boletas en INDIVIDUAL).
- * Los importes se reparten en centavos exactos y ninguna línea queda por
- * debajo de su apuesta ideal.
+ * Calcula el monto de una terminación según la regla del premio.
+ * - A_REPARTIR: una sola apuesta por terminación; monto = máx(mínimo, ideal).
+ * - INDIVIDUAL: cada número de boleta necesita cobertura; monto =
+ *   máx(mínimo, ideal × cantidad de números de esa terminación).
  */
-export function distributeLineAmounts(
+export function calcLineAmounts(
   apuestaUnitariaIdeal: number,
-  multiplicidades: number[],
+  cantidadNumeros: number,
+  reglaGanadores: PrizeItem['reglaGanadores'],
   apuestaMinima: number,
-): number[] {
-  if (multiplicidades.length === 0) return []
-  const idealUnitCents = Math.round(apuestaUnitariaIdeal * 100)
-  const idealAmountsCents = multiplicidades.map((multiplicidad) => idealUnitCents * multiplicidad)
-  const idealTotalCents = idealAmountsCents.reduce((sum, amount) => sum + amount, 0)
+): { baseIdeal: number; montoAApostar: number; minimoAplicado: boolean } {
+  const idealCents = Math.round(apuestaUnitariaIdeal * 100)
   const minimumCents = Math.round(apuestaMinima * 100)
-
-  if (idealTotalCents >= minimumCents) {
-    return idealAmountsCents.map((cents) => round2(cents / 100))
+  const baseCents =
+    reglaGanadores === 'A_REPARTIR' ? idealCents : idealCents * Math.max(0, cantidadNumeros)
+  const montoCents = Math.max(minimumCents, baseCents)
+  return {
+    baseIdeal: round2(baseCents / 100),
+    montoAApostar: round2(montoCents / 100),
+    minimoAplicado: montoCents > baseCents,
   }
-
-  const totalUnits = multiplicidades.reduce((sum, multiplicidad) => sum + multiplicidad, 0)
-  if (totalUnits <= 0) return multiplicidades.map(() => 0)
-
-  const rawShares = multiplicidades.map((multiplicidad) => (minimumCents * multiplicidad) / totalUnits)
-  const shares = rawShares.map((share) => Math.floor(share))
-  let remainder = minimumCents - shares.reduce((sum, share) => sum + share, 0)
-  const order = rawShares
-    .map((share, index) => ({ index, fraction: share - Math.floor(share) }))
-    .sort((a, b) => b.fraction - a.fraction || a.index - b.index)
-  let cursor = 0
-  while (remainder > 0) {
-    shares[order[cursor % order.length].index] += 1
-    cursor += 1
-    remainder -= 1
-  }
-  return shares.map((cents) => round2(cents / 100))
 }
 
 export function buildPrizePlan(
@@ -181,7 +164,10 @@ export function buildPrizePlan(
     validation.premioMinimoQueCubre ||
     calcPremioMinimoQueCubre(config.apuestaMinimaAgencia, prize.digitos)
   const referenceDate = referenceDateForDateOnly(prize.fecha)
-  const grouped = new Map<string, { ticketNumbers: Set<number>; numbers: Set<string> }>()
+  const grouped = new Map<
+    string,
+    { ticketNumbers: Set<number>; numbers: Set<string>; cantidadNumeros: number }
+  >()
   const eligibleTickets = new Set<number>()
 
   for (const ticket of tickets) {
@@ -193,54 +179,53 @@ export function buildPrizePlan(
       const terminacion = truncateToLastDigits(number, prize.digitos)
       let entry = grouped.get(terminacion)
       if (!entry) {
-        entry = { ticketNumbers: new Set<number>(), numbers: new Set<string>() }
+        entry = { ticketNumbers: new Set<number>(), numbers: new Set<string>(), cantidadNumeros: 0 }
         grouped.set(terminacion, entry)
       }
+      entry.cantidadNumeros += 1
       entry.ticketNumbers.add(ticket.ticketNumber)
       entry.numbers.add(String(number))
     }
   }
 
   const entries = [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b, 'es', { numeric: true }))
-  const multiplicidades = entries.map(([, entry]) =>
-    prize.reglaGanadores === 'A_REPARTIR' ? 1 : entry.ticketNumbers.size,
-  )
-  const montos = distributeLineAmounts(
-    apuestaUnitariaIdeal,
-    multiplicidades,
-    validation.apuestaMinima,
-  )
-
-  const lineas: AgencyPrizeLine[] = entries.map(([terminacion, entry], index) => {
-    const cantidadBoletas = entry.ticketNumbers.size
+  const lineas: AgencyPrizeLine[] = entries.map(([terminacion, entry]) => {
+    const amounts = calcLineAmounts(
+      apuestaUnitariaIdeal,
+      entry.cantidadNumeros,
+      prize.reglaGanadores,
+      validation.apuestaMinima,
+    )
     return {
       terminacion,
-      cantidadBoletas,
-      montoAApostar: montos[index] ?? 0,
+      cantidadNumeros: entry.cantidadNumeros,
+      boletasDistintas: entry.ticketNumbers.size,
+      montoAApostar: amounts.montoAApostar,
       ticketNumbers: [...entry.ticketNumbers].sort((a, b) => a - b),
       numbers: [...entry.numbers].sort(),
+      minimoAplicado: amounts.minimoAplicado,
     }
   })
 
-  const idealCents = multiplicidades.reduce(
-    (sum, multiplicidad) => sum + Math.round(apuestaUnitariaIdeal * 100) * multiplicidad,
-    0,
+  const costoIdeal = round2(
+    lineas.reduce((sum, line) => {
+      const idealCents = Math.round(apuestaUnitariaIdeal * 100)
+      const baseCents =
+        prize.reglaGanadores === 'A_REPARTIR' ? idealCents : idealCents * line.cantidadNumeros
+      return sum + baseCents / 100
+    }, 0),
   )
-  const minimumCents = Math.round(validation.apuestaMinima * 100)
-  const minimoAplicado = lineas.length > 0 && idealCents < minimumCents
-  const totalUnits = multiplicidades.reduce((sum, multiplicidad) => sum + multiplicidad, 0)
-  const costoIdeal = round2(idealCents / 100)
+  const lineasConMinimoAplicado = lineas.filter((line) => line.minimoAplicado).length
   const costoTotal = round2(lineas.reduce((sum, line) => sum + line.montoAApostar, 0))
-  const apuestaUnitaria = totalUnits > 0 ? round2(costoTotal / totalUnits) : apuestaUnitariaIdeal
 
   return {
     prize,
     multiplicador,
     apuestaUnitariaIdeal,
-    apuestaUnitaria,
     premioMinimoQueCubre,
     valido: validation.valido,
-    minimoAplicado,
+    minimoAplicado: lineasConMinimoAplicado > 0,
+    lineasConMinimoAplicado,
     costoIdeal,
     lineas,
     costoTotal,

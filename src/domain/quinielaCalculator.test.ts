@@ -40,7 +40,7 @@ describe('quinielaCalculator · reglas oficiales', () => {
     expect(result.valido).toBe(false)
     expect(result.sugerenciaDigitos).toBe(2)
     expect(result.sugerenciaApuesta).toBe(200)
-    expect(result.mensaje).toContain('mínimo total de agencia')
+    expect(result.mensaje).toContain('mínimo de agencia')
     expect(result.detalle).toContain('2 cifras')
   })
 

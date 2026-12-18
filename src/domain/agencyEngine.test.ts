@@ -4,7 +4,6 @@ import {
   buildOverdueTickets,
   buildPrizePlan,
   computeCoverageBudget,
-  distributeLineAmounts,
   getNextPrizeDate,
   getPrizeDates,
   getUpcomingPrizeDates,
@@ -96,12 +95,12 @@ describe('agencyEngine · truncado y agrupación', () => {
     expect(truncateToLastDigits('1238', 4)).toBe('1238')
   })
 
-  it('agrupa terminaciones por boleta distinta: A_REPARTIR apuesta una vez, INDIVIDUAL multiplica por boletas', () => {
+  it('cuenta cada número por terminación: A_REPARTIR apuesta una vez por terminación e INDIVIDUAL multiplica por cada número', () => {
     const config = makeConfig({
       prizes: [makePrize()],
     })
     const tickets: Ticket[] = [
-      // Dos números de la misma boleta terminan en 38: cuenta una sola boleta.
+      // Dos números de la misma boleta terminan en 38: son 2 números de la terminación.
       makeTicket(1, ['0038', '1238'], { totalPaid: 12000, status: 'PAID_FULL' }),
       makeTicket(2, ['5538', '0099'], { totalPaid: 12000, status: 'PAID_FULL' }),
       makeTicket(3, ['0001', '7712'], {
@@ -132,13 +131,18 @@ describe('agencyEngine · truncado y agrupación', () => {
 
     const repartir = buildPrizePlan(config, tickets, makePrize())
     expect(repartir.valido).toBe(true)
-    expect(repartir.apuestaUnitaria).toBe(200)
+    expect(repartir.apuestaUnitariaIdeal).toBe(200)
+    expect(repartir.costoIdeal).toBe(800)
+    expect(repartir.minimoAplicado).toBe(false)
+    expect(repartir.lineasConMinimoAplicado).toBe(0)
     expect(repartir.boletasElegibles).toBe(3)
     expect(repartir.lineas.map((line) => line.terminacion)).toEqual(['01', '12', '38', '99'])
     const line38 = repartir.lineas.find((line) => line.terminacion === '38')!
-    expect(line38.cantidadBoletas).toBe(2)
+    expect(line38.cantidadNumeros).toBe(3)
+    expect(line38.boletasDistintas).toBe(2)
     expect(line38.ticketNumbers).toEqual([1, 2])
     expect(line38.numbers).toEqual(['0038', '1238', '5538'])
+    expect(line38.minimoAplicado).toBe(false)
     expect(line38.montoAApostar).toBe(200)
     expect(repartir.lineas.map((line) => line.montoAApostar)).toEqual([200, 200, 200, 200])
     expect(repartir.costoTotal).toBe(800)
@@ -148,47 +152,179 @@ describe('agencyEngine · truncado y agrupación', () => {
       tickets,
       makePrize({ reglaGanadores: 'INDIVIDUAL' }),
     )
-    expect(individual.lineas.find((line) => line.terminacion === '38')?.montoAApostar).toBe(400)
+    const individual38 = individual.lineas.find((line) => line.terminacion === '38')!
+    expect(individual38.cantidadNumeros).toBe(3)
+    expect(individual38.boletasDistintas).toBe(2)
+    expect(individual38.montoAApostar).toBe(600)
     expect(individual.lineas.find((line) => line.terminacion === '99')?.montoAApostar).toBe(200)
-    expect(individual.costoTotal).toBe(1000)
+    expect(individual.costoIdeal).toBe(1200)
+    expect(individual.costoTotal).toBe(1200)
+    expect(individual.minimoAplicado).toBe(false)
   })
 
-  it('aplica el mínimo de agencia al total del premio: 10 números de $20 suman $200; 1 número se completa a $100', () => {
+  it('aplica el mínimo de agencia por terminación con una apuesta ideal de $28', () => {
     const config = makeConfig()
-    const smallPrize = makePrize({
-      montoPremio: 1400,
+    // $1.960 / 70 = $28 por terminación.
+    const smallRepartir = makePrize({
+      montoPremio: 1960,
       digitos: 2,
       reglaGanadores: 'A_REPARTIR',
     })
-    const tickets = Array.from({ length: 10 }, (_, index) =>
+    const smallIndividual = makePrize({
+      montoPremio: 1960,
+      digitos: 2,
+      reglaGanadores: 'INDIVIDUAL',
+    })
+    const numberEnding = (n: number, termination = '38') =>
+      `${String(n).padStart(2, '0')}${termination}`
+    const singleNumberTickets = (count: number, termination = '38') =>
+      Array.from({ length: count }, (_, index) =>
+        makeTicket(index + 1, [numberEnding(index + 1, termination)]),
+      )
+
+    // 10 terminaciones distintas de $28 cada una se completan a $100 cada una: $1.000 total.
+    const tenDistinctTickets = Array.from({ length: 10 }, (_, index) =>
       makeTicket(index + 1, [String(index + 1).padStart(4, '0')]),
     )
-
-    const tenNumbers = buildPrizePlan(config, tickets, smallPrize)
-    expect(tenNumbers.apuestaUnitariaIdeal).toBe(20)
-    expect(tenNumbers.valido).toBe(false)
-    expect(tenNumbers.minimoAplicado).toBe(false)
-    expect(tenNumbers.costoIdeal).toBe(200)
-    expect(tenNumbers.costoTotal).toBe(200)
-    expect(tenNumbers.lineas).toHaveLength(10)
-    expect(tenNumbers.lineas.every((line) => line.montoAApostar === 20)).toBe(true)
-
-    const oneNumber = buildPrizePlan(config, [tickets[0]], smallPrize)
-    expect(oneNumber.apuestaUnitariaIdeal).toBe(20)
-    expect(oneNumber.minimoAplicado).toBe(true)
-    expect(oneNumber.costoIdeal).toBe(20)
-    expect(oneNumber.costoTotal).toBe(100)
-    expect(oneNumber.lineas.map((line) => line.montoAApostar)).toEqual([100])
-
-    const threeNumbers = buildPrizePlan(config, tickets.slice(0, 3), smallPrize)
-    expect(threeNumbers.minimoAplicado).toBe(true)
-    expect(threeNumbers.costoTotal).toBe(100)
+    const tenDistinct = buildPrizePlan(config, tenDistinctTickets, smallRepartir)
+    expect(tenDistinct.apuestaUnitariaIdeal).toBe(28)
+    expect(tenDistinct.valido).toBe(false)
+    expect(tenDistinct.minimoAplicado).toBe(true)
+    expect(tenDistinct.lineasConMinimoAplicado).toBe(10)
+    expect(tenDistinct.costoIdeal).toBe(280)
+    expect(tenDistinct.costoTotal).toBe(1000)
+    expect(tenDistinct.lineas).toHaveLength(10)
     expect(
-      threeNumbers.lineas.map((line) => line.montoAApostar).sort((a, b) => a - b),
-    ).toEqual([33.33, 33.33, 33.34])
-    expect(threeNumbers.lineas.every((line) => line.montoAApostar >= 20)).toBe(true)
+      tenDistinct.lineas.every(
+        (line) => line.montoAApostar === 100 && line.minimoAplicado && line.cantidadNumeros === 1,
+      ),
+    ).toBe(true)
 
-    expect(distributeLineAmounts(20, [1, 2], 100)).toEqual([33.33, 66.67])
+    // A_REPARTIR: muchas boletas con la misma terminación siguen siendo una sola apuesta de $100.
+    const repartirTwenty = buildPrizePlan(config, singleNumberTickets(20), smallRepartir)
+    expect(repartirTwenty.lineas).toHaveLength(1)
+    expect(repartirTwenty.minimoAplicado).toBe(true)
+    expect(repartirTwenty.lineasConMinimoAplicado).toBe(1)
+    expect(repartirTwenty.costoIdeal).toBe(28)
+    expect(repartirTwenty.costoTotal).toBe(100)
+    expect(repartirTwenty.lineas[0]).toMatchObject({
+      terminacion: '38',
+      cantidadNumeros: 20,
+      boletasDistintas: 20,
+      montoAApostar: 100,
+      minimoAplicado: true,
+    })
+
+    const repartirThirty = buildPrizePlan(config, singleNumberTickets(30), smallRepartir)
+    expect(repartirThirty.lineas).toHaveLength(1)
+    expect(repartirThirty.lineas[0].cantidadNumeros).toBe(30)
+    expect(repartirThirty.lineas[0].montoAApostar).toBe(100)
+    expect(repartirThirty.costoIdeal).toBe(28)
+    expect(repartirThirty.costoTotal).toBe(100)
+
+    // INDIVIDUAL: 1, 2 y 3 números de la misma terminación no llegan a $100 y se completan.
+    for (const count of [1, 2, 3]) {
+      const plan = buildPrizePlan(config, singleNumberTickets(count), smallIndividual)
+      expect(plan.valido).toBe(false)
+      expect(plan.minimoAplicado).toBe(true)
+      expect(plan.lineasConMinimoAplicado).toBe(1)
+      expect(plan.costoIdeal).toBe(28 * count)
+      expect(plan.costoTotal).toBe(100)
+      expect(plan.lineas[0].cantidadNumeros).toBe(count)
+      expect(plan.lineas[0].montoAApostar).toBe(100)
+      expect(plan.lineas[0].minimoAplicado).toBe(true)
+    }
+
+    // INDIVIDUAL: 4 números × $28 = $112 ya supera el mínimo y no se ajusta.
+    const individualFour = buildPrizePlan(config, singleNumberTickets(4), smallIndividual)
+    expect(individualFour.valido).toBe(false)
+    expect(individualFour.minimoAplicado).toBe(false)
+    expect(individualFour.lineasConMinimoAplicado).toBe(0)
+    expect(individualFour.costoIdeal).toBe(112)
+    expect(individualFour.costoTotal).toBe(112)
+    expect(individualFour.lineas[0]).toMatchObject({
+      cantidadNumeros: 4,
+      montoAApostar: 112,
+      minimoAplicado: false,
+    })
+
+    // INDIVIDUAL: 20 números × $28 = $560; 30 números × $28 = $840.
+    const individualTwenty = buildPrizePlan(config, singleNumberTickets(20), smallIndividual)
+    expect(individualTwenty.lineas[0]).toMatchObject({
+      cantidadNumeros: 20,
+      boletasDistintas: 20,
+      montoAApostar: 560,
+      minimoAplicado: false,
+    })
+    expect(individualTwenty.costoIdeal).toBe(560)
+    expect(individualTwenty.costoTotal).toBe(560)
+
+    const individualThirty = buildPrizePlan(config, singleNumberTickets(30), smallIndividual)
+    expect(individualThirty.lineas[0].cantidadNumeros).toBe(30)
+    expect(individualThirty.lineas[0].montoAApostar).toBe(840)
+    expect(individualThirty.costoIdeal).toBe(840)
+    expect(individualThirty.costoTotal).toBe(840)
+
+    // Una boleta con dos números de la misma terminación cuenta 2 números.
+    const duplicateOnOneTicket = [makeTicket(1, ['0038', '0138'])]
+    const individualDup = buildPrizePlan(config, duplicateOnOneTicket, smallIndividual)
+    expect(individualDup.lineas).toHaveLength(1)
+    expect(individualDup.lineas[0]).toMatchObject({
+      terminacion: '38',
+      cantidadNumeros: 2,
+      boletasDistintas: 1,
+      ticketNumbers: [1],
+      numbers: ['0038', '0138'],
+      montoAApostar: 100,
+      minimoAplicado: true,
+    })
+    expect(individualDup.costoIdeal).toBe(56)
+    expect(individualDup.costoTotal).toBe(100)
+
+    // 10 boletas × 2 números de la misma terminación = 20 números → $560.
+    const tenTicketsTwoNumbers = Array.from({ length: 10 }, (_, index) =>
+      makeTicket(index + 1, [numberEnding(index * 2 + 1), numberEnding(index * 2 + 2)]),
+    )
+    const individualTwentyWithPairs = buildPrizePlan(
+      config,
+      tenTicketsTwoNumbers,
+      smallIndividual,
+    )
+    expect(individualTwentyWithPairs.lineas[0]).toMatchObject({
+      cantidadNumeros: 20,
+      boletasDistintas: 10,
+      montoAApostar: 560,
+      minimoAplicado: false,
+    })
+    expect(individualTwentyWithPairs.costoIdeal).toBe(560)
+    expect(individualTwentyWithPairs.costoTotal).toBe(560)
+
+    // El mínimo se evalúa por terminación: una línea se ajusta y otra ya supera el mínimo.
+    const mixedTickets = [
+      makeTicket(1, ['0038', '0177']),
+      makeTicket(2, ['0138', '0277']),
+      makeTicket(3, ['0377', '0477']),
+    ]
+    const mixed = buildPrizePlan(config, mixedTickets, smallIndividual)
+    expect(mixed.lineas.map((line) => line.terminacion)).toEqual(['38', '77'])
+    const mixed38 = mixed.lineas.find((line) => line.terminacion === '38')!
+    expect(mixed38).toMatchObject({
+      cantidadNumeros: 2,
+      boletasDistintas: 2,
+      montoAApostar: 100,
+      minimoAplicado: true,
+    })
+    const mixed77 = mixed.lineas.find((line) => line.terminacion === '77')!
+    expect(mixed77).toMatchObject({
+      cantidadNumeros: 4,
+      boletasDistintas: 3,
+      montoAApostar: 112,
+      minimoAplicado: false,
+    })
+    expect(mixed.lineasConMinimoAplicado).toBe(1)
+    expect(mixed.minimoAplicado).toBe(true)
+    expect(mixed.costoIdeal).toBe(168)
+    expect(mixed.costoTotal).toBe(212)
   })
 
   it('calcula el plan por fecha, turnos ordenados y presupuesto total', () => {
@@ -272,24 +408,26 @@ describe('agencyEngine · truncado y agrupación', () => {
     const invalidPlan = dayJuly.planes.find((plan) => plan.prize.id === 'p-invalid')!
     expect(invalidPlan.valido).toBe(false)
     expect(invalidPlan.minimoAplicado).toBe(true)
+    expect(invalidPlan.lineasConMinimoAplicado).toBe(4)
     expect(invalidPlan.apuestaUnitariaIdeal).toBe(4)
-    expect(invalidPlan.apuestaUnitaria).toBe(25)
     expect(invalidPlan.costoIdeal).toBe(16)
     expect(invalidPlan.lineas.map((line) => line.terminacion)).toEqual(['1238', '4567', '7788', '9900'])
-    expect(invalidPlan.lineas.map((line) => line.montoAApostar)).toEqual([25, 25, 25, 25])
-    expect(invalidPlan.costoTotal).toBe(100)
+    expect(invalidPlan.lineas.map((line) => line.montoAApostar)).toEqual([100, 100, 100, 100])
+    expect(invalidPlan.lineas.every((line) => line.cantidadNumeros === 1)).toBe(true)
+    expect(invalidPlan.costoTotal).toBe(400)
     const finalPlan = dayJuly.planes.find((plan) => plan.prize.id === 'p3')!
     expect(finalPlan.valido).toBe(true)
     expect(finalPlan.minimoAplicado).toBe(false)
+    expect(finalPlan.lineasConMinimoAplicado).toBe(0)
     expect(finalPlan.lineas.map((line) => line.terminacion)).toEqual(['1238', '4567'])
     expect(finalPlan.costoTotal).toBe(200)
-    expect(dayJuly.costoTotal).toBe(300)
+    expect(dayJuly.costoTotal).toBe(600)
 
     const budget = computeCoverageBudget(config, tickets)
     expect(budget.porFecha.map((item) => item.fecha)).toEqual(['2026-06-01', '2026-07-01'])
-    expect(budget.porFecha.map((item) => item.costoTotal)).toEqual([4800, 300])
+    expect(budget.porFecha.map((item) => item.costoTotal)).toEqual([4800, 600])
     expect(budget.porFecha.map((item) => item.cantidadLineas)).toEqual([8, 6])
-    expect(budget.costoTotal).toBe(5100)
+    expect(budget.costoTotal).toBe(5400)
     expect(budget.totalLineas).toBe(14)
     expect(budget.premiosConMinimoAplicado).toBe(1)
 

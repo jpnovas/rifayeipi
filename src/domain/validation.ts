@@ -118,7 +118,7 @@ export function validateConfig(config: RaffleConfig): ConfigIssue[] {
       if (!validation.valido) {
         warning(
           field,
-          `${label}: ${validation.mensaje} ${validation.detalle} Se puede guardar igual: en agencia se suma el total de las terminaciones y, si no alcanza ${formatARS(apuestaMinima)}, se completa hasta el mínimo.`,
+          `${label}: ${validation.mensaje} ${validation.detalle} Se puede guardar igual: el mínimo de ${formatARS(apuestaMinima)} se aplica por cada terminación (en Individual se multiplica por cada número de boleta; en A repartir se considera una sola apuesta por terminación).`,
         )
       }
     }

@@ -249,28 +249,35 @@ export interface RaffleSnapshot {
 export interface AgencyPrizeLine {
   /** Terminación o número a jugar (últimas `digitos` cifras). */
   terminacion: string
-  /** Cantidad de boletas distintas que aportan esa terminación. */
-  cantidadBoletas: number
+  /**
+   * Cantidad de números de boletas que caen en esta terminación. Si una misma
+   * boleta tiene dos números con la misma terminación, cuenta 2.
+   */
+  cantidadNumeros: number
+  /** Cantidad de boletas distintas que aportan esta terminación. */
+  boletasDistintas: number
   /** Monto a apostar en agencia por esa terminación (ARS). */
   montoAApostar: number
   ticketNumbers: number[]
   /** Números completos que generaron la terminación (informativo). */
   numbers: string[]
+  /** true cuando esta terminación se completó al mínimo de agencia. */
+  minimoAplicado: boolean
 }
 
 export interface AgencyPrizePlan {
   prize: PrizeItem
   multiplicador: number
-  /** Apuesta ideal por unidad de cobertura, antes de aplicar el mínimo total. */
+  /** Apuesta ideal por número/terminación: montoPremio ÷ multiplicador. */
   apuestaUnitariaIdeal: number
-  /** Apuesta efectiva promedio por unidad de cobertura tras aplicar el mínimo total. */
-  apuestaUnitaria: number
   premioMinimoQueCubre: number
-  /** false cuando la apuesta ideal por sí sola no alcanza el mínimo de agencia. */
+  /** false cuando la apuesta ideal por terminación no alcanza el mínimo de agencia. */
   valido: boolean
-  /** true cuando el total ideal no llegó al mínimo y se completó hasta el mínimo. */
+  /** true cuando al menos una terminación se completó al mínimo de agencia. */
   minimoAplicado: boolean
-  /** Costo total usando estrictamente la apuesta ideal por línea. */
+  /** Cantidad de terminaciones completadas al mínimo de agencia. */
+  lineasConMinimoAplicado: number
+  /** Costo base usando la apuesta ideal antes de aplicar mínimos por terminación. */
   costoIdeal: number
   lineas: AgencyPrizeLine[]
   costoTotal: number
@@ -295,7 +302,7 @@ export interface CoverageBudgetDate {
 export interface CoverageBudgetSummary {
   costoTotal: number
   porFecha: CoverageBudgetDate[]
-  /** Premios cuyo total ideal quedó bajo el mínimo y se completó al mínimo de agencia. */
+  /** Premios con al menos una terminación completada al mínimo de agencia. */
   premiosConMinimoAplicado: number
   totalLineas: number
 }
